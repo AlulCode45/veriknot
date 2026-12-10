@@ -1,0 +1,32 @@
+schema_version: 1
+id: adapter-suite-check
+name: "External Test Suite Adapter Check"
+description: "Run external test runners (Jest / Pytest / Go test / Pest) and route pass/fail ports."
+
+nodes:
+  - id: unit_suite
+    type: adapter_act
+    name: "Run Test Suite"
+    aaa_role: act_assert
+    position: { x: 100, y: 120 }
+    config:
+      framework: jest
+      command: "sh"
+      args:
+        - "-c"
+        - "printf '%s' '{\"testResults\":[{\"assertionResults\":[{\"fullName\":\"health endpoint returns 200\",\"status\":\"passed\",\"duration\":12,\"failureMessages\":[]}]}]}'"
+      timeout_ms: 60000
+
+  - id: notify_ok
+    type: arrange
+    name: "Suite Passed"
+    aaa_role: arrange
+    position: { x: 460, y: 120 }
+    config:
+      vars:
+        suite_status: "healthy"
+
+edges:
+  - from: unit_suite
+    source_port: pass
+    to: notify_ok

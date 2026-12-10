@@ -1,3 +1,4 @@
+use crate::adapter::AdapterActRunner;
 use crate::cli::CliActRunner;
 use crate::http::HttpActRunner;
 use crate::NodeRunner;
@@ -17,6 +18,7 @@ use veriknot_core::{
 pub struct FlowExecutor {
     http_runner: HttpActRunner,
     cli_runner: CliActRunner,
+    adapter_runner: AdapterActRunner,
     allow_cli_runner: bool,
 }
 
@@ -35,6 +37,7 @@ impl FlowExecutor {
         Self {
             http_runner: HttpActRunner::new(),
             cli_runner: CliActRunner::new(),
+            adapter_runner: AdapterActRunner::new(),
             allow_cli_runner,
         }
     }
@@ -320,6 +323,69 @@ impl FlowExecutor {
                 }
                 let res = self.cli_runner.execute(node, ctx).await;
                 self.finish_runner_attempt(node, attempt, start, res)
+            }
+            "adapter_act" => {
+                if !self.allow_cli_runner {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(
+                            "Test adapter runner is disabled by server policy (--disable-cli-runner)"
+                                .into(),
+                        ),
+                    };
+                }
+                match self.adapter_runner.execute_adapter(node, ctx).await {
+                    Ok((output, mut adapter_outcomes)) => {
+                        for o in &mut adapter_outcomes {
+                            o.message = ctx.redact_str(&o.message);
+                            o.actual = ctx.redact_str(&o.actual);
+                        }
+                        let extra_assertions: Vec<AssertionOutcome> = node
+                            .assertions
+                            .iter()
+                            .map(|r| evaluate_assertion(&output, r))
+                            .collect();
+                        adapter_outcomes.extend(extra_assertions);
+
+                        let extracted = extract_values(&output, &node.extract);
+                        let all_passed = output.exit_code == Some(0)
+                            && adapter_outcomes.iter().all(|a| a.passed);
+
+                        NodeExecutionResult {
+                            node_id: node.id.clone(),
+                            node_type: node.node_type.clone(),
+                            status: if all_passed {
+                                RunStatus::Passed
+                            } else {
+                                RunStatus::Failed
+                            },
+                            duration_ms: output.latency_ms,
+                            attempts: attempt,
+                            output: Some(output),
+                            extracted,
+                            assertions: adapter_outcomes,
+                            error: None,
+                        }
+                    }
+                    Err(err) => NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(ctx.redact_str(&err.to_string())),
+                    },
+                }
             }
             other => NodeExecutionResult {
                 node_id: node.id.clone(),

@@ -11,7 +11,7 @@ veriknot/
 ├── Cargo.toml                  # Workspace root (resolver = "2", edition 2021)
 ├── crates/
 │   ├── veriknot-core/          # Domain model, YAML parser, DAG validator, Context/Redactor, Extract, Assertions
-│   ├── veriknot-runners/       # Trait NodeRunner, HttpActRunner, CliActRunner, FlowExecutor (DAG + Retry + Port Routing)
+│   ├── veriknot-runners/       # Trait NodeRunner, HttpActRunner, CliActRunner, AdapterActRunner, FlowExecutor (DAG + Retry + Port Routing)
 │   ├── veriknot-storage/       # SQLite WAL persistence (`sqlx`), AES-256-GCM Secrets Vault, flow/run/alert CRUD
 │   ├── veriknot-scheduler/     # Cron 5/6-field ticker, `skip_if_running` overlap guard, alert dispatch
 │   ├── veriknot-notify/        # Trait Notifier (Webhook, Discord, Telegram, Slack, Email SMTP) & anti-flaky state machine
@@ -47,6 +47,7 @@ veriknot/
       │   │   ├─ "arrange": set ctx.vars dengan interpolasi {{...}}
       │   │   ├─ "http_act": HttpActRunner [http.rs] -> reqwest + batas 256 KB body
       │   │   ├─ "cli_act": CliActRunner [cli.rs] -> tokio::process + batas 256 KB stdout/stderr
+      │   │   ├─ "adapter_act": AdapterActRunner [adapter.rs] -> Pytest/Jest/Vitest/Pest/Go test/JUnit parser
       │   │   └─ "assert": evaluasi rules terhadap target_node atau last_node_id
       │   ├─ extract_values() [extract.rs] -> simpan ke ctx.extracted[node_id]
       │   ├─ evaluate_assertion() [assertions.rs] -> hasilkan Vec<AssertionOutcome>

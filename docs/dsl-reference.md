@@ -68,7 +68,22 @@ Menjalankan perintah CLI atau shell script lokal dengan `CliActRunner` (capture 
     timeout_ms: 30000           # Default: 30000
 ```
 
-### 2.4 `assert`
+### 2.4 `adapter_act`
+Menjalankan external test suite (**Pytest**, **Jest**, **Vitest**, **Pest**, **Go test**, atau **JUnit XML**) dengan `AdapterActRunner` dan mengonversi setiap test case menjadi `AssertionOutcome`.
+```yaml
+- id: api_tests
+  type: adapter_act
+  aaa_role: act_assert
+  config:
+    framework: pytest           # pytest | jest | vitest | pest | go_test | junit
+    command: ""                 # Opsional; kosongkan untuk memakai perintah default framework
+    args: ["tests/api"]         # Mendukung {{report_path}} jika command custom menulis file JUnit XML
+    cwd: "/app"                 # Opsional
+    report_path: ""             # Opsional (otomatis temp file untuk pytest/pest/junit)
+    timeout_ms: 60000           # Default: 60000
+```
+
+### 2.5 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
 ---

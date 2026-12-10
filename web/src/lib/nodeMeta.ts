@@ -1,8 +1,8 @@
-import { Globe, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
+import { FlaskConical, Globe, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
 export interface NodeTypeMeta {
-  type: 'arrange' | 'http_act' | 'cli_act' | 'assert';
+  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
@@ -40,6 +40,15 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     usesAccentTile: true,
   },
   {
+    type: 'adapter_act',
+    label: 'Test Adapter',
+    shortDescription: 'Run Pytest, Jest, Vitest, Pest, Go test, or JUnit suites',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: FlaskConical,
+    usesAccentTile: true,
+  },
+  {
     type: 'assert',
     label: 'Assert',
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
@@ -61,6 +70,8 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'HTTP Request';
     case 'cli_act':
       return 'CLI Command';
+    case 'adapter_act':
+      return 'Test Adapter';
     case 'assert':
       return 'Assert';
     default:

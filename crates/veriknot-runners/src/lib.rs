@@ -1,7 +1,9 @@
+pub mod adapter;
 pub mod cli;
 pub mod executor;
 pub mod http;
 
+pub use adapter::AdapterActRunner;
 pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
 pub use http::HttpActRunner;
@@ -327,5 +329,80 @@ edges: []
             .as_deref()
             .unwrap()
             .contains("timed out"));
+    }
+
+    #[tokio::test]
+    async fn tc011_adapter_act_executes_parses_outcomes_and_respects_disable_flag() {
+        let yaml = r#"
+schema_version: 1
+id: adapter-chain
+name: "Adapter Chain"
+nodes:
+  - id: run_jest
+    type: adapter_act
+    config:
+      framework: jest
+      command: "sh"
+      args:
+        - "-c"
+        - "printf '%s' '{\"testResults\":[{\"assertionResults\":[{\"fullName\":\"math adds\",\"status\":\"passed\",\"duration\":4,\"failureMessages\":[]}]}]}'"
+  - id: run_go
+    type: adapter_act
+    config:
+      framework: go_test
+      command: "sh"
+      args:
+        - "-c"
+        - "printf '%s\n' '{\"Action\":\"output\",\"Package\":\"pkg/auth\",\"Test\":\"TestToken\",\"Output\":\"failed with {{secret.API_SECRET}}\"}' '{\"Action\":\"fail\",\"Package\":\"pkg/auth\",\"Test\":\"TestToken\",\"Elapsed\":0.01}' && exit 1"
+  - id: only_on_pass
+    type: arrange
+    config:
+      vars:
+        ran: "yes"
+edges:
+  - from: run_jest
+    source_port: pass
+    to: run_go
+  - from: run_go
+    source_port: pass
+    to: only_on_pass
+"#;
+        let flow = parse_flow_yaml(yaml).unwrap();
+        let mut secrets = HashMap::new();
+        secrets.insert("API_SECRET".to_string(), "super-secret-987".to_string());
+
+        let executor = FlowExecutor::new();
+        let res = executor
+            .execute(&flow, HashMap::new(), secrets)
+            .await
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Failed);
+        assert_eq!(res.nodes[0].node_id, "run_jest");
+        assert_eq!(res.nodes[0].status, RunStatus::Passed);
+        assert_eq!(res.nodes[0].assertions.len(), 1);
+        assert_eq!(res.nodes[0].assertions[0].assertion_type, "adapter:jest");
+
+        assert_eq!(res.nodes[1].node_id, "run_go");
+        assert_eq!(res.nodes[1].status, RunStatus::Failed);
+        assert_eq!(res.nodes[1].assertions.len(), 1);
+        assert!(!res.nodes[1].assertions[0].passed);
+        assert!(res.nodes[1].assertions[0].message.contains("[REDACTED]"));
+        assert!(!res.nodes[1].assertions[0].message.contains("super-secret-987"));
+
+        assert_eq!(res.nodes[2].node_id, "only_on_pass");
+        assert_eq!(res.nodes[2].status, RunStatus::Skipped);
+
+        // Restricted mode blocks adapter_act
+        let restricted = FlowExecutor::with_cli_runner(false);
+        let blocked = restricted
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(blocked.status, RunStatus::Failed);
+        assert!(blocked.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("disabled"));
     }
 }

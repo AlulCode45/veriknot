@@ -27,6 +27,7 @@ cron = "0.13"
 jsonschema = { version = "0.65", default-features = false }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-rustls-tls", "builder", "hostname"] }
 mime_guess = "2"
+quick-xml = "0.37"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rhai = { version = "1.27", features = ["serde", "sync"] }

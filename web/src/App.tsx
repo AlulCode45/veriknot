@@ -408,11 +408,13 @@ function StudioInner() {
             ? { method: 'GET', url: 'https://api.example.com/health', timeout_ms: 15000 }
             : meta.type === 'cli_act'
             ? { command: 'echo', args: ['{"status":"ok"}'], timeout_ms: 10000 }
+            : meta.type === 'adapter_act'
+            ? { framework: 'pytest', args: [], timeout_ms: 60000 }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
         assertions:
-          meta.type === 'arrange'
+          meta.type === 'arrange' || meta.type === 'adapter_act'
             ? []
             : meta.type === 'cli_act'
             ? [{ type: 'exit_code', expect: 0 }]

@@ -4,6 +4,12 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+### Added
+- **External Test Tool Adapters (Langkah 8 / Phase 3):**
+  - `veriknot-runners`: `AdapterActRunner` (`type: adapter_act`) mendukung **Pytest**, **Jest**, **Vitest**, **Pest**, **Go test**, dan **JUnit XML** generik dengan parser `quick-xml` / JSON / NDJSON yang mengonversi setiap test case ke `AssertionOutcome`, serta proteksi `--disable-cli-runner` dan redaksi secret.
+  - `web/`: Dukungan node **Test Adapter** di `NodePicker`, `VeriKnotNode`, dan `NodeInspector` (pilihan framework, command override, args, `cwd`, `report_path`, `timeout_ms`).
+  - Contoh baru `examples/adapter-tests.veriknot.yaml`.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

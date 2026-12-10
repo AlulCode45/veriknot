@@ -145,6 +145,11 @@ impl ExecutionContext {
             *json = redactor.redact_json(json);
         }
     }
+
+    /// Redact any active secret values from an arbitrary string.
+    pub fn redact_str(&self, input: &str) -> String {
+        Redactor::new(&self.secrets).redact_str(input)
+    }
 }
 
 fn is_sensitive_header(name: &str) -> bool {
