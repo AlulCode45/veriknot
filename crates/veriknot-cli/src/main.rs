@@ -1,8 +1,12 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use tracing_subscriber::EnvFilter;
+use veriknot_core::{parse_flow_yaml, validate_flow, RunStatus};
+use veriknot_runners::FlowExecutor;
 
 #[derive(Parser)]
 #[command(
@@ -29,37 +33,99 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Override environment variables (KEY=VALUE)
+        #[arg(long = "env", value_name = "KEY=VALUE")]
+        env_vars: Vec<String>,
     },
     /// Validate a .veriknot.yaml flow schema and DAG without executing
     Validate { file: PathBuf },
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse()?))
-        .init();
+async fn main() -> ExitCode {
+    if let Err(err) = tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
+        .try_init()
+    {
+        eprintln!("Warning: failed to initialize logger: {err}");
+    }
 
     let cli = Cli::parse();
+    match run_cli(cli).await {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("Error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+async fn run_cli(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Commands::Serve { host, port } => {
             let addr: SocketAddr = format!("{host}:{port}").parse()?;
             veriknot_server::serve(addr).await?;
-        }
-        Commands::Run { file, json } => {
-            println!(
-                "[veriknot] runner not yet wired (file: {}, json: {json}) — coming in Step 2",
-                file.display()
-            );
+            Ok(ExitCode::SUCCESS)
         }
         Commands::Validate { file } => {
+            let content = std::fs::read_to_string(&file)
+                .with_context(|| format!("Failed to read {}", file.display()))?;
+            let flow = parse_flow_yaml(&content)?;
+            let order = validate_flow(&flow)?;
             println!(
-                "[veriknot] validator not yet wired (file: {}) — coming in Step 2",
-                file.display()
+                "OK: '{}' (id: {}, {} nodes) — topological order: {}",
+                flow.name,
+                flow.id,
+                flow.nodes.len(),
+                order.join(" -> ")
             );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Run {
+            file,
+            json,
+            env_vars,
+        } => {
+            let content = std::fs::read_to_string(&file)
+                .with_context(|| format!("Failed to read {}", file.display()))?;
+            let flow = parse_flow_yaml(&content)?;
+            let mut env = HashMap::new();
+            for item in env_vars {
+                if let Some((k, v)) = item.split_once('=') {
+                    env.insert(k.to_string(), v.to_string());
+                }
+            }
+
+            let executor = FlowExecutor::new();
+            let result = executor.execute(&flow, env, HashMap::new()).await?;
+
+            if json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                println!(
+                    "Flow '{}' [{}] — {:?} ({} ms)",
+                    flow.name, result.flow_id, result.status, result.duration_ms
+                );
+                for node in &result.nodes {
+                    println!(
+                        "  - {} ({}) => {:?} [{} ms, attempts: {}]",
+                        node.node_id, node.node_type, node.status, node.duration_ms, node.attempts
+                    );
+                    for a in &node.assertions {
+                        let mark = if a.passed { "PASS" } else { "FAIL" };
+                        println!("      [{mark}] {}: {}", a.assertion_type, a.message);
+                    }
+                    if let Some(err) = &node.error {
+                        println!("      [ERROR] {err}");
+                    }
+                }
+            }
+
+            if result.status == RunStatus::Passed {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::FAILURE)
+            }
         }
     }
-
-    Ok(())
 }

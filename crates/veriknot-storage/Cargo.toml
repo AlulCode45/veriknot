@@ -5,5 +5,3 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-veriknot-core = { path = "../veriknot-core" }
-anyhow.workspace = true

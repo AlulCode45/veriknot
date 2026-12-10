@@ -1,0 +1,168 @@
+use crate::model::NodeOutput;
+use regex::Regex;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+const SENSITIVE_HEADERS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "proxy-authorization",
+];
+
+/// Holds runtime state for a single flow execution: env, secrets, vars, and upstream node outputs.
+#[derive(Debug, Clone, Default)]
+pub struct ExecutionContext {
+    pub env: HashMap<String, String>,
+    pub secrets: HashMap<String, String>,
+    pub vars: HashMap<String, String>,
+    pub node_outputs: HashMap<String, NodeOutput>,
+    pub extracted: HashMap<String, HashMap<String, String>>,
+    pub last_node_id: Option<String>,
+}
+
+impl ExecutionContext {
+    pub fn new(env: HashMap<String, String>, secrets: HashMap<String, String>) -> Self {
+        Self {
+            env,
+            secrets,
+            ..Default::default()
+        }
+    }
+
+    /// Resolve a template string containing `{{...}}` placeholders.
+    pub fn interpolate_str(&self, input: &str) -> String {
+        static PLACEHOLDER_RE: OnceLock<Regex> = OnceLock::new();
+        let re = PLACEHOLDER_RE.get_or_init(|| {
+            Regex::new(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}").expect("valid placeholder regex")
+        });
+
+        re.replace_all(input, |caps: &regex::Captures| {
+            let key = &caps[1];
+            self.resolve_key(key)
+                .unwrap_or_else(|| caps[0].to_string())
+        })
+        .into_owned()
+    }
+
+    /// Recursively interpolate all string values inside a JSON value.
+    pub fn interpolate_json(&self, val: &Value) -> Value {
+        match val {
+            Value::String(s) => Value::String(self.interpolate_str(s)),
+            Value::Array(arr) => Value::Array(arr.iter().map(|v| self.interpolate_json(v)).collect()),
+            Value::Object(map) => {
+                let new_map = map
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.interpolate_json(v)))
+                    .collect();
+                Value::Object(new_map)
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn resolve_key(&self, key: &str) -> Option<String> {
+        if let Some(rest) = key.strip_prefix("env.") {
+            return self.env.get(rest).cloned();
+        }
+        if let Some(rest) = key.strip_prefix("secret.") {
+            return self.secrets.get(rest).cloned();
+        }
+        if let Some(rest) = key.strip_prefix("vars.") {
+            return self.vars.get(rest).cloned();
+        }
+        if let Some(rest) = key.strip_prefix("nodes.") {
+            let mut parts = rest.splitn(3, '.');
+            let node_id = parts.next()?;
+            let field = parts.next()?;
+            match field {
+                "extract" => {
+                    let var_name = parts.next()?;
+                    return self.extracted.get(node_id)?.get(var_name).cloned();
+                }
+                "status_code" => {
+                    return self
+                        .node_outputs
+                        .get(node_id)?
+                        .status_code
+                        .map(|c| c.to_string());
+                }
+                "body" => {
+                    return Some(self.node_outputs.get(node_id)?.body.clone());
+                }
+                "latency_ms" => {
+                    return Some(self.node_outputs.get(node_id)?.latency_ms.to_string());
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// Redact all active secret values and sensitive HTTP headers from a `NodeOutput`.
+    pub fn redact_output(&self, output: &mut NodeOutput) {
+        let redactor = Redactor::new(&self.secrets);
+        output.body = redactor.redact_str(&output.body);
+        if let Some(url) = &output.request_url {
+            output.request_url = Some(redactor.redact_str(url));
+        }
+        for (k, v) in output.headers.iter_mut() {
+            if is_sensitive_header(k) {
+                *v = "[REDACTED]".to_string();
+            } else {
+                *v = redactor.redact_str(v);
+            }
+        }
+        for (k, v) in output.request_headers.iter_mut() {
+            if is_sensitive_header(k) {
+                *v = "[REDACTED]".to_string();
+            } else {
+                *v = redactor.redact_str(v);
+            }
+        }
+        if let Some(json) = &mut output.body_json {
+            *json = redactor.redact_json(json);
+        }
+    }
+}
+
+fn is_sensitive_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SENSITIVE_HEADERS.contains(&lower.as_str())
+}
+
+/// Replaces any occurrence of active secret values with `[REDACTED]`.
+pub struct Redactor<'a> {
+    secrets: &'a HashMap<String, String>,
+}
+
+impl<'a> Redactor<'a> {
+    pub fn new(secrets: &'a HashMap<String, String>) -> Self {
+        Self { secrets }
+    }
+
+    pub fn redact_str(&self, input: &str) -> String {
+        let mut out = input.to_string();
+        for secret in self.secrets.values() {
+            if !secret.is_empty() {
+                out = out.replace(secret, "[REDACTED]");
+            }
+        }
+        out
+    }
+
+    pub fn redact_json(&self, val: &Value) -> Value {
+        match val {
+            Value::String(s) => Value::String(self.redact_str(s)),
+            Value::Array(arr) => Value::Array(arr.iter().map(|v| self.redact_json(v)).collect()),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), self.redact_json(v)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+}

@@ -10,4 +10,3 @@ tokio.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
-veriknot-core = { path = "../veriknot-core" }

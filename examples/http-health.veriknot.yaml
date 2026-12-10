@@ -1,0 +1,45 @@
+schema_version: 1
+id: sample-http-health
+name: "Sample HTTP Health & Regex Check"
+description: "Contoh flow Hybrid AAA untuk veriknot validate / veriknot run"
+schedule:
+  cron: "*/1 * * * *"
+  overlap_policy: skip_if_running
+retry_policy:
+  max_retries: 1
+  backoff_ms: 500
+
+nodes:
+  - id: arrange_target
+    type: arrange
+    aaa_role: arrange
+    position: { x: 80, y: 120 }
+    config:
+      vars:
+        target_url: "https://httpbin.org/json"
+
+  - id: fetch_json
+    type: http_act
+    aaa_role: act_assert
+    position: { x: 380, y: 120 }
+    config:
+      method: GET
+      url: "{{vars.target_url}}"
+      timeout_ms: 10000
+    assertions:
+      - type: status_code
+        expect: 200
+      - type: latency_ms
+        operator: lt
+        expect: 5000
+      - type: jsonpath
+        expr: "$.slideshow.author"
+        operator: exists
+      - type: regex
+        target: body
+        pattern: '"title"\s*:\s*"[^"]+"'
+
+edges:
+  - from: arrange_target
+    source_port: pass
+    to: fetch_json

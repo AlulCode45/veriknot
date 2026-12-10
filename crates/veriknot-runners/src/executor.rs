@@ -1,0 +1,289 @@
+use crate::http::HttpActRunner;
+use crate::NodeRunner;
+use anyhow::Result;
+use chrono::Utc;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+use veriknot_core::{
+    evaluate_assertion, extract_values, validate_flow, AssertionOutcome, ExecutionContext,
+    FlowRunResult, FlowSpec, NodeExecutionResult, NodeOutput, NodeSpec, RetryPolicy, RunStatus,
+};
+
+/// Orchestrates execution of a `FlowSpec` DAG using registered `NodeRunner`s.
+pub struct FlowExecutor {
+    http_runner: HttpActRunner,
+}
+
+impl Default for FlowExecutor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FlowExecutor {
+    pub fn new() -> Self {
+        Self {
+            http_runner: HttpActRunner::new(),
+        }
+    }
+
+    pub async fn execute(
+        &self,
+        flow: &FlowSpec,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+    ) -> Result<FlowRunResult> {
+        let order = validate_flow(flow)?;
+        let started_at = Utc::now();
+        let run_start = Instant::now();
+
+        let node_map: HashMap<&str, &NodeSpec> =
+            flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut incoming_edges: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+        for edge in &flow.edges {
+            incoming_edges
+                .entry(edge.to.as_str())
+                .or_default()
+                .push((edge.from.as_str(), edge.source_port.as_str()));
+        }
+
+        let retry_policy = flow.retry_policy.clone().unwrap_or_default();
+        let mut ctx = ExecutionContext::new(env, secrets);
+        let mut node_results: Vec<NodeExecutionResult> = Vec::with_capacity(order.len());
+        let mut node_statuses: HashMap<String, RunStatus> = HashMap::new();
+        let mut active_ports: HashSet<(String, String)> = HashSet::new();
+        let mut any_failed = false;
+
+        for node_id in &order {
+            let node = node_map[node_id.as_str()];
+            let reachable = match incoming_edges.get(node_id.as_str()) {
+                None => true,
+                Some(preds) if preds.is_empty() => true,
+                Some(preds) => preds.iter().any(|(from, port)| {
+                    active_ports.contains(&((*from).to_string(), (*port).to_string()))
+                }),
+            };
+
+            if !reachable {
+                node_statuses.insert(node_id.clone(), RunStatus::Skipped);
+                node_results.push(NodeExecutionResult {
+                    node_id: node_id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: RunStatus::Skipped,
+                    duration_ms: 0,
+                    attempts: 0,
+                    output: None,
+                    extracted: HashMap::new(),
+                    assertions: Vec::new(),
+                    error: None,
+                });
+                continue;
+            }
+
+            let res = self.execute_node_with_retry(node, &mut ctx, &retry_policy).await;
+            let status = res.status;
+            if status == RunStatus::Failed || status == RunStatus::Error {
+                any_failed = true;
+            }
+
+            node_statuses.insert(node_id.clone(), status);
+            match status {
+                RunStatus::Passed => {
+                    active_ports.insert((node_id.clone(), "pass".to_string()));
+                    active_ports.insert((node_id.clone(), "always".to_string()));
+                }
+                RunStatus::Failed | RunStatus::Error => {
+                    active_ports.insert((node_id.clone(), "fail".to_string()));
+                    active_ports.insert((node_id.clone(), "always".to_string()));
+                }
+                RunStatus::Skipped => {}
+            }
+
+            node_results.push(res);
+        }
+
+        let finished_at = Utc::now();
+        let duration_ms = run_start.elapsed().as_millis() as u64;
+        let flow_status = if any_failed {
+            RunStatus::Failed
+        } else {
+            RunStatus::Passed
+        };
+
+        Ok(FlowRunResult {
+            run_id: Uuid::new_v4().to_string(),
+            flow_id: flow.id.clone(),
+            status: flow_status,
+            duration_ms,
+            started_at,
+            finished_at,
+            nodes: node_results,
+        })
+    }
+
+    async fn execute_node_with_retry(
+        &self,
+        node: &NodeSpec,
+        ctx: &mut ExecutionContext,
+        retry: &RetryPolicy,
+    ) -> NodeExecutionResult {
+        let max_attempts = retry.max_retries.saturating_add(1);
+        let mut last_result = None;
+
+        for attempt in 1..=max_attempts {
+            let mut result = self.execute_single_attempt(node, ctx, attempt).await;
+            let passed = result.status == RunStatus::Passed;
+            if passed || attempt == max_attempts {
+                if let Some(ref mut out) = result.output {
+                    ctx.node_outputs.insert(node.id.clone(), out.clone());
+                    ctx.extracted
+                        .insert(node.id.clone(), result.extracted.clone());
+                    ctx.last_node_id = Some(node.id.clone());
+                    ctx.redact_output(out);
+                }
+                last_result = Some(result);
+                break;
+            }
+
+            let delay_f = (retry.backoff_ms as f64)
+                * retry.backoff_multiplier.powi((attempt - 1) as i32);
+            let delay_ms = delay_f.max(0.0) as u64;
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            last_result = Some(result);
+        }
+
+        last_result.expect("at least one attempt executed")
+    }
+
+    async fn execute_single_attempt(
+        &self,
+        node: &NodeSpec,
+        ctx: &mut ExecutionContext,
+        attempt: u32,
+    ) -> NodeExecutionResult {
+        let start = Instant::now();
+
+        match node.node_type.as_str() {
+            "arrange" => {
+                if let Some(vars) = node.config.get("vars").and_then(|v| v.as_object()) {
+                    for (k, v) in vars {
+                        if let Some(s) = v.as_str() {
+                            ctx.vars.insert(k.clone(), ctx.interpolate_str(s));
+                        } else {
+                            ctx.vars.insert(k.clone(), v.to_string());
+                        }
+                    }
+                }
+                NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: RunStatus::Passed,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    attempts: attempt,
+                    output: Some(NodeOutput::default()),
+                    extracted: HashMap::new(),
+                    assertions: Vec::new(),
+                    error: None,
+                }
+            }
+            "assert" => {
+                let target_node_id = node
+                    .config
+                    .get("target_node")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .or_else(|| ctx.last_node_id.clone());
+
+                let Some(target_output) = target_node_id
+                    .as_deref()
+                    .and_then(|id| ctx.node_outputs.get(id))
+                    .cloned()
+                else {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some("No upstream node output available for assert node".into()),
+                    };
+                };
+
+                let assertions: Vec<AssertionOutcome> = node
+                    .assertions
+                    .iter()
+                    .map(|r| evaluate_assertion(&target_output, r))
+                    .collect();
+                let all_passed = assertions.iter().all(|a| a.passed);
+
+                NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: if all_passed {
+                        RunStatus::Passed
+                    } else {
+                        RunStatus::Failed
+                    },
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    attempts: attempt,
+                    output: None,
+                    extracted: HashMap::new(),
+                    assertions,
+                    error: None,
+                }
+            }
+            "http_act" => match self.http_runner.execute(node, ctx).await {
+                Ok(output) => {
+                    let extracted = extract_values(&output, &node.extract);
+                    let assertions: Vec<AssertionOutcome> = node
+                        .assertions
+                        .iter()
+                        .map(|r| evaluate_assertion(&output, r))
+                        .collect();
+                    let all_passed = assertions.iter().all(|a| a.passed);
+                    NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: if all_passed {
+                            RunStatus::Passed
+                        } else {
+                            RunStatus::Failed
+                        },
+                        duration_ms: output.latency_ms,
+                        attempts: attempt,
+                        output: Some(output),
+                        extracted,
+                        assertions,
+                        error: None,
+                    }
+                }
+                Err(err) => NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: RunStatus::Error,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                    attempts: attempt,
+                    output: None,
+                    extracted: HashMap::new(),
+                    assertions: Vec::new(),
+                    error: Some(err.to_string()),
+                },
+            },
+            other => NodeExecutionResult {
+                node_id: node.id.clone(),
+                node_type: node.node_type.clone(),
+                status: RunStatus::Error,
+                duration_ms: start.elapsed().as_millis() as u64,
+                attempts: attempt,
+                output: None,
+                extracted: HashMap::new(),
+                assertions: Vec::new(),
+                error: Some(format!("Unsupported node type '{other}'")),
+            },
+        }
+    }
+}
