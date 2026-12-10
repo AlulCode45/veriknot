@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use rust_embed::RustEmbed;
@@ -68,6 +68,17 @@ struct SaveAlertRuleRequest {
     consecutive_failures_threshold: i64,
     #[serde(default = "default_true")]
     enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct SaveEnvironmentRequest {
+    name: String,
+    #[serde(default)]
+    variables: HashMap<String, String>,
+    #[serde(default)]
+    secrets_patch: HashMap<String, Option<String>>,
+    #[serde(default)]
+    is_default: bool,
 }
 
 fn default_threshold() -> i64 {
@@ -217,6 +228,71 @@ async fn save_alert_rule(
     Ok(Json(json!({ "ok": true, "id": req.id })))
 }
 
+async fn list_alert_rules(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let rules = state.storage.list_alert_rules().await.map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(rules).unwrap()))
+}
+
+async fn delete_alert_channel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = state
+        .storage
+        .delete_alert_channel(&id)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn delete_alert_rule(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = state
+        .storage
+        .delete_alert_rule(&id)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn list_environments(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let envs = state
+        .storage
+        .list_environments()
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(envs).unwrap()))
+}
+
+async fn save_environment(
+    State(state): State<AppState>,
+    Json(req): Json<SaveEnvironmentRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if req.name.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Environment name cannot be empty".into()));
+    }
+    let saved = state
+        .storage
+        .upsert_environment(&req.name, &req.variables, &req.secrets_patch, req.is_default)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(saved).unwrap()))
+}
+
+async fn delete_environment(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = state
+        .storage
+        .delete_environment(&name)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
 async fn spa_handler(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {
@@ -253,7 +329,17 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/alerts/channels",
             get(list_alert_channels).post(save_alert_channel),
         )
-        .route("/api/v1/alerts/rules", post(save_alert_rule))
+        .route("/api/v1/alerts/channels/{id}", delete(delete_alert_channel))
+        .route(
+            "/api/v1/alerts/rules",
+            get(list_alert_rules).post(save_alert_rule),
+        )
+        .route("/api/v1/alerts/rules/{id}", delete(delete_alert_rule))
+        .route(
+            "/api/v1/environments",
+            get(list_environments).post(save_environment),
+        )
+        .route("/api/v1/environments/{name}", delete(delete_environment))
         .fallback(spa_handler)
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -368,5 +454,23 @@ edges: []
             .await
             .unwrap();
         assert_eq!(fetched["run_id"], run_id);
+
+        // Save default environment with encrypted secret & verify API masks secret value
+        let env_saved: Value = client
+            .post(format!("{base}/api/v1/environments"))
+            .json(&json!({
+                "name": "prod",
+                "variables": { "TARGET": format!("http://{mock_addr}") },
+                "secrets_patch": { "API_KEY": "super-secret-xyz" },
+                "is_default": true
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(env_saved["secret_keys"], json!(["API_KEY"]));
+        assert!(!env_saved.to_string().contains("super-secret-xyz"));
     }
 }

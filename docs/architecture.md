@@ -12,9 +12,9 @@ veriknot/
 ├── crates/
 │   ├── veriknot-core/          # Domain model, YAML parser, DAG validator, Context/Redactor, Extract, Assertions
 │   ├── veriknot-runners/       # Trait NodeRunner, HttpActRunner, CliActRunner, FlowExecutor (DAG + Retry + Port Routing)
-│   ├── veriknot-storage/       # SQLite WAL persistence (`sqlx`), flow/run/alert CRUD, retention pruning
+│   ├── veriknot-storage/       # SQLite WAL persistence (`sqlx`), AES-256-GCM Secrets Vault, flow/run/alert CRUD
 │   ├── veriknot-scheduler/     # Cron 5/6-field ticker, `skip_if_running` overlap guard, alert dispatch
-│   ├── veriknot-notify/        # Trait Notifier (Webhook, Discord, Telegram) & anti-flaky state machine
+│   ├── veriknot-notify/        # Trait Notifier (Webhook, Discord, Telegram, Slack, Email SMTP) & anti-flaky state machine
 │   ├── veriknot-server/        # Axum REST API (`/api/v1/*`) + embedded React SPA (`rust-embed`)
 │   └── veriknot-cli/           # Binary entry point `veriknot` (`serve`, `run`, `validate`) + seed flow
 ├── web/                        # React 19 + TypeScript + Vite + Tailwind v4 + @xyflow/react

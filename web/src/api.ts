@@ -1,4 +1,11 @@
-import type { FlowRunResult, StoredFlow, StoredRunSummary } from './types';
+import type {
+  FlowRunResult,
+  StoredAlertChannel,
+  StoredAlertRule,
+  StoredEnvironment,
+  StoredFlow,
+  StoredRunSummary,
+} from './types';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {
@@ -31,4 +38,54 @@ export const api = {
     requestJson<StoredRunSummary[]>(`/api/v1/flows/${encodeURIComponent(id)}/runs?limit=${limit}`),
   getRun: (runId: string) =>
     requestJson<FlowRunResult>(`/api/v1/runs/${encodeURIComponent(runId)}`),
+
+  listEnvironments: () => requestJson<StoredEnvironment[]>('/api/v1/environments'),
+  saveEnvironment: (payload: {
+    name: string;
+    variables: Record<string, string>;
+    secrets_patch: Record<string, string | null>;
+    is_default: boolean;
+  }) =>
+    requestJson<StoredEnvironment>('/api/v1/environments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteEnvironment: (name: string) =>
+    requestJson<{ deleted: boolean }>(`/api/v1/environments/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    }),
+
+  listAlertChannels: () => requestJson<StoredAlertChannel[]>('/api/v1/alerts/channels'),
+  saveAlertChannel: (payload: {
+    id: string;
+    name: string;
+    channel_type: string;
+    config_json: Record<string, unknown>;
+    enabled: boolean;
+  }) =>
+    requestJson<{ ok: boolean; id: string }>('/api/v1/alerts/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAlertChannel: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/api/v1/alerts/channels/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listAlertRules: () => requestJson<StoredAlertRule[]>('/api/v1/alerts/rules'),
+  saveAlertRule: (payload: {
+    id: string;
+    flow_id: string;
+    channel_id: string;
+    consecutive_failures_threshold: number;
+    enabled: boolean;
+  }) =>
+    requestJson<{ ok: boolean; id: string }>('/api/v1/alerts/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAlertRule: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };

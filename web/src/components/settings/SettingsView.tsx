@@ -1,15 +1,28 @@
+import { useState } from 'react';
 import { humanizeCron } from '../../lib/cronHuman';
 import type { FlowSpec } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
+import { AlertsSection } from './AlertsSection';
+import { EnvironmentsSection } from './EnvironmentsSection';
 
 interface SettingsViewProps {
+  flowId: string | null;
   spec: FlowSpec | null;
   onChangeSpec: (next: FlowSpec) => void;
   onOpenYaml: () => void;
+  onToast: (tone: 'success' | 'error' | 'info', message: string) => void;
 }
 
-export function SettingsView({ spec, onChangeSpec, onOpenYaml }: SettingsViewProps) {
-  if (!spec) {
+export function SettingsView({
+  flowId,
+  spec,
+  onChangeSpec,
+  onOpenYaml,
+  onToast,
+}: SettingsViewProps) {
+  const [section, setSection] = useState<'general' | 'environments' | 'alerts'>('general');
+
+  if (!spec && section === 'general') {
     return (
       <div className="p-6 text-[13px]" style={{ color: 'var(--text-muted)' }}>
         Fix YAML errors before editing flow settings.
@@ -17,23 +30,47 @@ export function SettingsView({ spec, onChangeSpec, onOpenYaml }: SettingsViewPro
     );
   }
 
-  const cron = spec.schedule?.cron ?? '';
-  const overlap = spec.schedule?.overlap_policy ?? 'skip_if_running';
-  const maxRetries = spec.retry_policy?.max_retries ?? 0;
-  const backoffMs = spec.retry_policy?.backoff_ms ?? 1000;
+  const cron = spec?.schedule?.cron ?? '';
+  const overlap = spec?.schedule?.overlap_policy ?? 'skip_if_running';
+  const maxRetries = spec?.retry_policy?.max_retries ?? 0;
+  const backoffMs = spec?.retry_policy?.backoff_ms ?? 1000;
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
       <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-[16px] font-semibold" style={{ color: 'var(--text)' }}>
-              Flow settings
-            </h2>
-            <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-              Configure scheduling, overlap protection, and retry behavior stored in `.veriknot.yaml`.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="inline-flex border p-0.5 text-[12px]"
+            style={{
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          >
+            {(
+              [
+                { id: 'general', label: 'Flow & Schedule' },
+                { id: 'environments', label: 'Environments & Secrets' },
+                { id: 'alerts', label: 'Alert Channels' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSection(t.id)}
+                className="px-3 py-1.5 font-medium transition-colors"
+                style={{
+                  background: section === t.id ? 'var(--surface-1)' : 'transparent',
+                  color: section === t.id ? 'var(--text)' : 'var(--text-muted)',
+                  borderRadius: 'var(--radius-chip)',
+                  boxShadow: section === t.id ? 'var(--shadow-node)' : 'none',
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
+
           <button
             type="button"
             onClick={onOpenYaml}
@@ -48,6 +85,12 @@ export function SettingsView({ spec, onChangeSpec, onOpenYaml }: SettingsViewPro
             Edit as YAML
           </button>
         </div>
+
+        {section === 'environments' && <EnvironmentsSection onToast={onToast} />}
+        {section === 'alerts' && <AlertsSection flowId={flowId} onToast={onToast} />}
+
+        {section === 'general' && spec && (
+          <>
 
         {/* General */}
         <section
@@ -264,6 +307,8 @@ export function SettingsView({ spec, onChangeSpec, onOpenYaml }: SettingsViewPro
             </label>
           </div>
         </section>
+          </>
+        )}
       </div>
     </div>
   );

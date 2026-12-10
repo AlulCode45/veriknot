@@ -130,3 +130,30 @@ export interface FlowRunResult {
   finished_at: string;
   nodes: NodeExecutionResult[];
 }
+
+export interface StoredEnvironment {
+  name: string;
+  variables: Record<string, string>;
+  secret_keys: string[];
+  is_default: boolean;
+  updated_at: string;
+}
+
+export interface StoredAlertChannel {
+  id: string;
+  name: string;
+  channel_type: string;
+  config_json: Record<string, unknown>;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface StoredAlertRule {
+  id: string;
+  flow_id: string;
+  channel_id: string;
+  consecutive_failures_threshold: number;
+  consecutive_failures_count: number;
+  last_state: string;
+  enabled: boolean;
+}

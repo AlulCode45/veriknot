@@ -1068,9 +1068,11 @@ function StudioInner() {
 
         {activeTab === 'settings' && (
           <SettingsView
+            flowId={selectedFlowId}
             spec={parsedSpec}
             onChangeSpec={updateSpec}
             onOpenYaml={() => setYamlModalOpen(true)}
+            onToast={pushToast}
           />
         )}
       </div>

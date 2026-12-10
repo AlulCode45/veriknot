@@ -18,4 +18,10 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 | `GET` | `/api/v1/runs/{run_id}` | Detail lengkap `FlowRunResult` termasuk assertion outcomes (`expected` vs `actual`) dan payload ter-redaksi. |
 | `GET` | `/api/v1/alerts/channels` | Daftar channel alert tersimpan. |
 | `POST` | `/api/v1/alerts/channels` | Simpan/update channel (`id`, `name`, `channel_type`, `config_json`, `enabled`). |
+| `DELETE` | `/api/v1/alerts/channels/{id}` | Hapus channel alert. |
+| `GET` | `/api/v1/alerts/rules` | Daftar seluruh alert rule. |
 | `POST` | `/api/v1/alerts/rules` | Simpan/update aturan alert (`id`, `flow_id`, `channel_id`, `consecutive_failures_threshold`, `enabled`). |
+| `DELETE` | `/api/v1/alerts/rules/{id}` | Hapus alert rule. |
+| `GET` | `/api/v1/environments` | Daftar environment beserta `variables` dan `secret_keys` (nilai secret tidak pernah diekspos). |
+| `POST` | `/api/v1/environments` | Simpan/update environment (`name`, `variables`, `secrets_patch`, `is_default`). |
+| `DELETE` | `/api/v1/environments/{name}` | Hapus environment. |

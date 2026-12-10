@@ -57,4 +57,12 @@ CREATE TABLE IF NOT EXISTS alert_events (
     error_message TEXT,
     sent_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS environments (
+    name TEXT PRIMARY KEY,
+    variables_json TEXT NOT NULL,
+    secrets_encrypted_blob TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
 "#;

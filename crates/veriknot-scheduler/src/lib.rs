@@ -77,7 +77,10 @@ impl Scheduler {
 
         let _permit = self.concurrency.acquire().await?;
         let spec = parse_flow_yaml(&stored.dsl_yaml)?;
-        let exec_result = self.executor.execute(&spec, env, secrets).await;
+        let (mut merged_env, mut merged_secrets) = self.storage.resolve_default_environment().await?;
+        merged_env.extend(env);
+        merged_secrets.extend(secrets);
+        let exec_result = self.executor.execute(&spec, merged_env, merged_secrets).await;
 
         if stored.overlap_policy == "skip_if_running" {
             let mut active = self.running_flows.lock().await;

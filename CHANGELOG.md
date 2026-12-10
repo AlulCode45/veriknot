@@ -37,3 +37,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-core`: Dukungan output CLI (`exit_code`, `stdout`, `stderr`) di `NodeOutput`, interpolasi, redaksi secret, dan 3 evaluator assertion baru (`exit_code`, `json_schema`, serta `rhai` sandboxed dengan `max_operations`).
   - `veriknot-runners` & `veriknot-cli`: `CliActRunner` (`type: cli_act`, timeout `kill_on_drop`, batas 256 KB), flag `--disable-cli-runner` pada `veriknot serve`, serta contoh `examples/cli-health.veriknot.yaml`.
   - `web/`: Dukungan penuh `cli_act` ("CLI Command"), `exit_code`, `json_schema`, `rhai`, dan tab `Stdout`/`Stderr` di `ResponseViewer`.
+- **Environments Vault, Slack/SMTP & Settings UI (Langkah 6):**
+  - `veriknot-storage`: `SecretVault` AES-256-GCM (`VERIKNOT_MASTER_KEY` / `~/.veriknot/master.key`) dan tabel `environments` (secret merge tanpa ekspos nilai plaintext).
+  - `veriknot-notify`: `SlackNotifier` dan `EmailNotifier` (async SMTP via `lettre`).
+  - `veriknot-scheduler` & `veriknot-server`: Resolusi environment default saat run dan endpoint `/api/v1/environments` + `/api/v1/alerts/rules` CRUD.
+  - `web/`: Tab Settings lengkap dengan `EnvironmentsSection` dan `AlertsSection`.

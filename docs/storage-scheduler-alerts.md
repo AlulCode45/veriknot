@@ -14,9 +14,10 @@ Dokumen ini menjelaskan implementasi `veriknot-storage`, `veriknot-scheduler`, d
 ### Tabel Utama (`src/schema.rs`)
 - `flows` — Menyimpan `dsl_yaml`, `cron_expr`, `overlap_policy`, dan status `enabled`.
 - `flow_runs` — Menyimpan ringkasan run dan `result_json` lengkap (diindeks pada `(flow_id, started_at DESC)`).
-- `alert_channels` — Konfigurasi channel notifikasi (`webhook`, `discord`, `telegram`).
+- `alert_channels` — Konfigurasi channel notifikasi (`webhook`, `discord`, `telegram`, `slack`, `email`).
 - `alert_rules` — Aturan per flow (`consecutive_failures_threshold`, `consecutive_failures_count`, `last_state`).
 - `alert_events` — Audit log setiap notifikasi `FAILURE` / `RECOVERY` yang terkirim.
+- `environments` — Variabel environment (`variables_json`) dan secret terenkripsi **AES-256-GCM** (`secrets_encrypted_blob` menggunakan `VERIKNOT_MASTER_KEY` atau `~/.veriknot/master.key`).
 
 ### Retensi Data
 `storage.prune_old_runs(retention_days)` menghapus riwayat `flow_runs` yang lebih tua dari `retention_days` (default `30` hari oleh scheduler tiap 1 jam).
@@ -55,3 +56,11 @@ State machine `evaluate_alert_transition()` mencegah *alert fatigue*:
   { "bot_token": "123:ABC", "chat_id": "-100123456" }
   ```
   *(Opsional: `"api_base"` untuk custom/mock endpoint, default `https://api.telegram.org`.)*
+- **Slack (`slack`):**
+  ```json
+  { "webhook_url": "https://hooks.slack.com/services/..." }
+  ```
+- **Email SMTP (`email`):**
+  ```json
+  { "smtp_host": "smtp.example.com", "smtp_port": 587, "from": "alerts@example.com", "to": "oncall@example.com", "use_tls": true }
+  ```

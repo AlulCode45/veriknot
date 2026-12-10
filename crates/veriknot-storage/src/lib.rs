@@ -1,11 +1,14 @@
 pub mod schema;
+pub mod vault;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
+use std::collections::HashMap;
 use std::str::FromStr;
+use vault::SecretVault;
 use veriknot_core::{FlowRunResult, FlowSpec, RunStatus};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,10 +67,21 @@ pub struct StoredAlertEvent {
     pub sent_at: DateTime<Utc>,
 }
 
-/// SQLite (WAL) persistence layer for flows, runs, and alerting state.
+/// Public representation of an environment (secret values are never exposed; only key names).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredEnvironmentPublic {
+    pub name: String,
+    pub variables: HashMap<String, String>,
+    pub secret_keys: Vec<String>,
+    pub is_default: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// SQLite (WAL) persistence layer for flows, runs, environments vault, and alerting state.
 #[derive(Clone)]
 pub struct Storage {
     pool: SqlitePool,
+    vault: SecretVault,
 }
 
 impl Storage {
@@ -92,7 +106,8 @@ impl Storage {
             .await?;
 
         sqlx::raw_sql(schema::MIGRATIONS).execute(&pool).await?;
-        Ok(Self { pool })
+        let vault = SecretVault::initialize(is_memory)?;
+        Ok(Self { pool, vault })
     }
 
     pub async fn in_memory() -> Result<Self> {
@@ -401,6 +416,174 @@ impl Storage {
         .await?;
         Ok(())
     }
+
+    pub async fn list_alert_rules(&self) -> Result<Vec<StoredAlertRule>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, flow_id, channel_id, consecutive_failures_threshold, consecutive_failures_count, last_state, enabled
+            FROM alert_rules
+            ORDER BY flow_id ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|r| {
+                Ok(StoredAlertRule {
+                    id: r.try_get("id")?,
+                    flow_id: r.try_get("flow_id")?,
+                    channel_id: r.try_get("channel_id")?,
+                    consecutive_failures_threshold: r.try_get("consecutive_failures_threshold")?,
+                    consecutive_failures_count: r.try_get("consecutive_failures_count")?,
+                    last_state: r.try_get("last_state")?,
+                    enabled: r.try_get::<i64, _>("enabled")? != 0,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn delete_alert_channel(&self, id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM alert_channels WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn delete_alert_rule(&self, id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM alert_rules WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// Upsert an environment. `secrets_patch` merges keys: `Some(val)` sets/updates, `None` deletes.
+    pub async fn upsert_environment(
+        &self,
+        name: &str,
+        variables: &HashMap<String, String>,
+        secrets_patch: &HashMap<String, Option<String>>,
+        is_default: bool,
+    ) -> Result<StoredEnvironmentPublic> {
+        let existing_blob: Option<String> =
+            sqlx::query_scalar("SELECT secrets_encrypted_blob FROM environments WHERE name = ?1")
+                .bind(name)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        let mut merged_secrets = match existing_blob {
+            Some(blob) => self.vault.decrypt_map(&blob)?,
+            None => HashMap::new(),
+        };
+        for (k, maybe_val) in secrets_patch {
+            match maybe_val {
+                Some(v) => {
+                    merged_secrets.insert(k.clone(), v.clone());
+                }
+                None => {
+                    merged_secrets.remove(k);
+                }
+            }
+        }
+
+        if is_default {
+            sqlx::query("UPDATE environments SET is_default = 0")
+                .execute(&self.pool)
+                .await?;
+        }
+
+        let now = Utc::now();
+        let vars_json = serde_json::to_string(variables)?;
+        let encrypted_blob = self.vault.encrypt_map(&merged_secrets)?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO environments (name, variables_json, secrets_encrypted_blob, is_default, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(name) DO UPDATE SET
+                variables_json = excluded.variables_json,
+                secrets_encrypted_blob = excluded.secrets_encrypted_blob,
+                is_default = excluded.is_default,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(name)
+        .bind(vars_json)
+        .bind(encrypted_blob)
+        .bind(is_default as i64)
+        .bind(now.to_rfc3339())
+        .execute(&self.pool)
+        .await?;
+
+        let mut secret_keys: Vec<String> = merged_secrets.keys().cloned().collect();
+        secret_keys.sort();
+        Ok(StoredEnvironmentPublic {
+            name: name.to_string(),
+            variables: variables.clone(),
+            secret_keys,
+            is_default,
+            updated_at: now,
+        })
+    }
+
+    pub async fn list_environments(&self) -> Result<Vec<StoredEnvironmentPublic>> {
+        let rows = sqlx::query(
+            "SELECT name, variables_json, secrets_encrypted_blob, is_default, updated_at FROM environments ORDER BY is_default DESC, name ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|r| {
+                let vars_raw: String = r.try_get("variables_json")?;
+                let blob: String = r.try_get("secrets_encrypted_blob")?;
+                let updated: String = r.try_get("updated_at")?;
+                let variables: HashMap<String, String> = serde_json::from_str(&vars_raw)?;
+                let secrets = self.vault.decrypt_map(&blob)?;
+                let mut secret_keys: Vec<String> = secrets.keys().cloned().collect();
+                secret_keys.sort();
+                Ok(StoredEnvironmentPublic {
+                    name: r.try_get("name")?,
+                    variables,
+                    secret_keys,
+                    is_default: r.try_get::<i64, _>("is_default")? != 0,
+                    updated_at: DateTime::parse_from_rfc3339(&updated)?.with_timezone(&Utc),
+                })
+            })
+            .collect()
+    }
+
+    pub async fn delete_environment(&self, name: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM environments WHERE name = ?1")
+            .bind(name)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// Resolve the default environment's variables and decrypted secrets (or empty maps if none).
+    pub async fn resolve_default_environment(
+        &self,
+    ) -> Result<(HashMap<String, String>, HashMap<String, String>)> {
+        let row = sqlx::query(
+            "SELECT variables_json, secrets_encrypted_blob FROM environments WHERE is_default = 1 LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => {
+                let vars_raw: String = r.try_get("variables_json")?;
+                let blob: String = r.try_get("secrets_encrypted_blob")?;
+                let vars: HashMap<String, String> = serde_json::from_str(&vars_raw)?;
+                let secrets = self.vault.decrypt_map(&blob)?;
+                Ok((vars, secrets))
+            }
+            None => Ok((HashMap::new(), HashMap::new())),
+        }
+    }
 }
 
 fn run_status_str(status: RunStatus) -> &'static str {
@@ -499,5 +682,51 @@ edges: []
         storage.save_run("cron", &old_run).await.unwrap();
         let pruned = storage.prune_old_runs(30).await.unwrap();
         assert_eq!(pruned, 1);
+    }
+
+    #[tokio::test]
+    async fn vault_aes256_gcm_and_environments_crud() {
+        let vault = SecretVault::from_passphrase("test-master-key-123");
+        let mut secrets = HashMap::new();
+        secrets.insert("API_KEY".into(), "sk_live_secret_999".into());
+
+        let blob = vault.encrypt_map(&secrets).unwrap();
+        assert!(blob.starts_with("v1:"));
+        assert!(!blob.contains("sk_live_secret_999"));
+
+        let decrypted = vault.decrypt_map(&blob).unwrap();
+        assert_eq!(decrypted.get("API_KEY").unwrap(), "sk_live_secret_999");
+
+        // Wrong key or tampered blob must fail
+        let wrong_vault = SecretVault::from_passphrase("wrong-key");
+        assert!(wrong_vault.decrypt_map(&blob).is_err());
+
+        // Environments CRUD + secret merge
+        let storage = Storage::in_memory().await.unwrap();
+        let mut vars = HashMap::new();
+        vars.insert("BASE_URL".into(), "https://api.example.com".into());
+        let mut patch = HashMap::new();
+        patch.insert("TOKEN".into(), Some("secret-token-1".into()));
+
+        let env = storage
+            .upsert_environment("prod", &vars, &patch, true)
+            .await
+            .unwrap();
+        assert_eq!(env.secret_keys, vec!["TOKEN"]);
+        assert!(env.is_default);
+
+        // Patch adds second secret without wiping TOKEN
+        let mut patch2 = HashMap::new();
+        patch2.insert("DB_PASS".into(), Some("pg-secret".into()));
+        let env2 = storage
+            .upsert_environment("prod", &vars, &patch2, true)
+            .await
+            .unwrap();
+        assert_eq!(env2.secret_keys, vec!["DB_PASS", "TOKEN"]);
+
+        let (res_vars, res_secrets) = storage.resolve_default_environment().await.unwrap();
+        assert_eq!(res_vars.get("BASE_URL").unwrap(), "https://api.example.com");
+        assert_eq!(res_secrets.get("TOKEN").unwrap(), "secret-token-1");
+        assert_eq!(res_secrets.get("DB_PASS").unwrap(), "pg-secret");
     }
 }
