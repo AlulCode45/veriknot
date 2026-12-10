@@ -55,11 +55,11 @@ impl Default for HttpActRunner {
 impl HttpActRunner {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .user_agent("VeriKnot/0.1.0")
+            .user_agent(concat!("VeriKnot/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("reqwest client");
         let no_redirect_client = reqwest::Client::builder()
-            .user_agent("VeriKnot/0.1.0")
+            .user_agent(concat!("VeriKnot/", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("reqwest no-redirect client");

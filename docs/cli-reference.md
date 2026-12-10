@@ -4,6 +4,27 @@ Binary `veriknot` berada di crate `crates/veriknot-cli`.
 
 ---
 
+## 0. `veriknot init`
+
+Membuat file starter `.veriknot.yaml` dari template bawaan (`http` atau `cli`).
+
+```bash
+veriknot init [OUTPUT] [--template http|cli] [--force]
+```
+
+### Opsi
+- `[OUTPUT]`: Path file tujuan (default: `flow.veriknot.yaml`).
+- `--template <TEMPLATE>`: Pilihan template `http` (default) atau `cli`.
+- `--force`: Menimpa file jika sudah ada.
+
+### Contoh
+```bash
+veriknot init api-check.veriknot.yaml --template http
+veriknot init disk-check.veriknot.yaml --template cli
+```
+
+---
+
 ## 1. `veriknot validate`
 
 Mem-parsing file `.veriknot.yaml`, memvalidasi `schema_version`, sintaks regex, dan topologi DAG (mendeteksi *cycle* atau edge ke node yang tidak ada) tanpa menjalankan request jaringan.

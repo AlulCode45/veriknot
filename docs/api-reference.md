@@ -8,7 +8,7 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 
 | Method | Path | Deskripsi |
 |---|---|---|
-| `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.1.0"}`). |
+| `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.2.0"}`). |
 | `GET` | `/api/v1/flows` | Daftar seluruh flow tersimpan (`Vec<StoredFlow>`). |
 | `POST` | `/api/v1/flows` | Simpan/update flow (`{ "dsl_yaml": "...", "enabled": true }`). Memvalidasi YAML & DAG (`400 Bad Request` jika cyclic/invalid). |
 | `GET` | `/api/v1/flows/{id}` | Detail satu flow beserta `dsl_yaml`. |

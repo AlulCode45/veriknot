@@ -41,6 +41,31 @@ Unlike basic uptime checkers that only ping for `200 OK`, VeriKnot lets you conn
 
 ---
 
+## Quick Start
+
+### Option 1: Docker (Recommended)
+```bash
+docker run -d \
+  --name veriknot \
+  -p 8080:8080 \
+  -v veriknot-data:/data \
+  ghcr.io/alulcode45/veriknot:latest
+```
+Open **VeriKnot Studio** at `http://localhost:8080`.
+
+### Option 2: CLI / Local Binary
+```bash
+# Bootstrap a starter flow, validate, and run once
+veriknot init flow.veriknot.yaml --template http
+veriknot validate flow.veriknot.yaml
+veriknot run flow.veriknot.yaml
+
+# Or start the full Web Studio + Cron scheduler
+veriknot serve --host 127.0.0.1 --port 8080
+```
+
+---
+
 ## Quick Example (`.veriknot.yaml`)
 
 ```yaml

@@ -14,6 +14,7 @@ use veriknot_server::AppState;
 use veriknot_storage::Storage;
 
 const SEED_FLOW_YAML: &str = include_str!("../../../examples/http-health.veriknot.yaml");
+const CLI_TEMPLATE_YAML: &str = include_str!("../../../examples/cli-health.veriknot.yaml");
 
 #[derive(Parser)]
 #[command(
@@ -53,6 +54,15 @@ enum Commands {
     },
     /// Validate a .veriknot.yaml flow schema and DAG without executing
     Validate { file: PathBuf },
+    /// Bootstrap a starter .veriknot.yaml flow file
+    Init {
+        #[arg(default_value = "flow.veriknot.yaml")]
+        output: PathBuf,
+        #[arg(long, default_value = "http")]
+        template: String,
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[tokio::main]
@@ -167,5 +177,84 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 Ok(ExitCode::FAILURE)
             }
         }
+        Commands::Init {
+            output,
+            template,
+            force,
+        } => {
+            init_flow_file(&output, &template, force)?;
+            println!(
+                "Created '{}' from '{}' template.\nNext steps:\n  veriknot validate {}\n  veriknot run {}",
+                output.display(),
+                template,
+                output.display(),
+                output.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn init_flow_file(output: &std::path::Path, template: &str, force: bool) -> Result<&'static str> {
+    let content = match template {
+        "http" => SEED_FLOW_YAML,
+        "cli" => CLI_TEMPLATE_YAML,
+        other => {
+            anyhow::bail!("Unknown template '{other}'. Supported templates: http, cli");
+        }
+    };
+
+    if output.exists() && !force {
+        anyhow::bail!(
+            "File '{}' already exists. Pass --force to overwrite.",
+            output.display()
+        );
+    }
+
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create parent directory {}", parent.display())
+            })?;
+        }
+    }
+
+    std::fs::write(output, content)
+        .with_context(|| format!("Failed to write {}", output.display()))?;
+    Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_init_creates_valid_http_and_cli_templates() {
+        let dir = std::env::temp_dir().join(format!(
+            "veriknot-init-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let http_path = dir.join("http.veriknot.yaml");
+        let written_http = init_flow_file(&http_path, "http", false).unwrap();
+        let parsed_http = parse_flow_yaml(written_http).unwrap();
+        assert!(!validate_flow(&parsed_http).unwrap().is_empty());
+
+        // Refuses overwrite when force = false
+        assert!(init_flow_file(&http_path, "cli", false).is_err());
+
+        // Overwrites when force = true
+        let written_cli = init_flow_file(&http_path, "cli", true).unwrap();
+        let parsed_cli = parse_flow_yaml(written_cli).unwrap();
+        assert!(!validate_flow(&parsed_cli).unwrap().is_empty());
+
+        // Rejects unknown template
+        assert!(init_flow_file(&dir.join("bad.yaml"), "graphql", false).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

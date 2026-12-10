@@ -4,6 +4,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 - **Repository & Brand:** Inisialisasi repo MIT License, `.gitignore`, logo SVG (`assets/veriknot-logo.svg`), dan `README.md`.
 - **Cargo Workspace & Frontend Studio (Langkah 1):**
@@ -47,3 +49,6 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-storage` & `veriknot-server`: `FlowMetrics` (`uptime_pct`, `total_runs`, `p50_ms`, `p95_ms`, `avg_ms`) dan endpoint `GET /api/v1/flows/{id}/metrics?hours=24`.
   - `web/`: Live per-node/edge progress streaming di Canvas (`EventSource` + fallback `POST /run`) dan metrics strip (`24h | 7d | 30d`) di `RunsView`.
   - `Dockerfile`, `.dockerignore`, dan `.github/workflows/ci.yml` (frontend build + `cargo clippy` + `cargo test`).
+- **Release Packaging (`v0.2.0`):**
+  - `veriknot init [OUTPUT] [--template http|cli] [--force]` di `veriknot-cli` untuk bootstrap file `.veriknot.yaml` dari template bawaan.
+  - `.github/workflows/release.yml` untuk auto-build binary multi-platform (`x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`), push Docker image ke GHCR, dan publikasi GitHub Release pada tag `v*`.
