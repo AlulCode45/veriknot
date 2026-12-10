@@ -1,0 +1,30 @@
+# Rust build artifacts
+/target/
+Cargo.lock
+
+# Frontend (React / Vite)
+web/node_modules/
+web/dist/
+web/.vite/
+
+# Local runtime, SQLite & secrets
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+master.key
+.veriknot/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Local planning & IdeaForge working docs
+prds/
+prps/
+ideas/
+.agents/
