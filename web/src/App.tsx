@@ -405,11 +405,17 @@ function StudioInner() {
         config:
           meta.type === 'http_act'
             ? { method: 'GET', url: 'https://api.example.com/health', timeout_ms: 15000 }
+            : meta.type === 'cli_act'
+            ? { command: 'echo', args: ['{"status":"ok"}'], timeout_ms: 10000 }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
         assertions:
-          meta.type === 'arrange' ? [] : [{ type: 'status_code', expect: 200 }],
+          meta.type === 'arrange'
+            ? []
+            : meta.type === 'cli_act'
+            ? [{ type: 'exit_code', expect: 0 }]
+            : [{ type: 'status_code', expect: 200 }],
       };
 
       updateSpec({

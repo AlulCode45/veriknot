@@ -77,6 +77,9 @@ pub fn extract_values(
                     .map(|(_, v)| v.clone())
             }
             "status_code" => output.status_code.map(|c| c.to_string()),
+            "exit_code" => output.exit_code.map(|c| c.to_string()),
+            "stdout" => output.stdout.clone(),
+            "stderr" => output.stderr.clone(),
             _ => None,
         };
         if let Some(v) = value {

@@ -54,5 +54,7 @@ veriknot run my-flow.veriknot.yaml --env BASE_URL=https://staging.example.com --
 Menjalankan server HTTP Axum, embedded React Flow Studio, dan background Cron scheduler dalam satu binary. Jika database masih kosong, `examples/http-health.veriknot.yaml` otomatis di-seed sebagai contoh awal (dalam kondisi disabled).
 
 ```bash
-veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16
+veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16 [--disable-cli-runner]
 ```
+
+Gunakan `--disable-cli-runner` saat menjalankan server di lingkungan bersama (*shared/untrusted*) untuk menonaktifkan eksekusi node `cli_act`.

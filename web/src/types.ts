@@ -97,6 +97,9 @@ export interface AssertionOutcome {
 
 export interface NodeOutput {
   status_code?: number;
+  exit_code?: number;
+  stdout?: string;
+  stderr?: string;
   latency_ms: number;
   headers: Record<string, string>;
   body: string;

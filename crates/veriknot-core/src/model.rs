@@ -193,6 +193,12 @@ pub struct AssertionOutcome {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct NodeOutput {
     pub status_code: Option<u16>,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub stdout: Option<String>,
+    #[serde(default)]
+    pub stderr: Option<String>,
     pub latency_ms: u64,
     #[serde(default)]
     pub headers: HashMap<String, String>,

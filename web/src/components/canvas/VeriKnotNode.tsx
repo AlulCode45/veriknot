@@ -248,6 +248,26 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   {url || 'No URL configured'}
                 </span>
               </div>
+            ) : spec.type === 'cli_act' ? (
+              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
+                <span
+                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius-chip)',
+                  }}
+                >
+                  CLI
+                </span>
+                <span
+                  className="truncate font-mono text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                  title={String(spec.config?.command ?? '')}
+                >
+                  {String(spec.config?.command ?? '') || 'No command configured'}
+                </span>
+              </div>
             ) : spec.type === 'arrange' ? (
               <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 {varsCount === 1 ? '1 variable' : `${varsCount} variables`}

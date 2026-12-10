@@ -89,6 +89,19 @@ impl ExecutionContext {
                         .status_code
                         .map(|c| c.to_string());
                 }
+                "exit_code" => {
+                    return self
+                        .node_outputs
+                        .get(node_id)?
+                        .exit_code
+                        .map(|c| c.to_string());
+                }
+                "stdout" => {
+                    return self.node_outputs.get(node_id)?.stdout.clone();
+                }
+                "stderr" => {
+                    return self.node_outputs.get(node_id)?.stderr.clone();
+                }
                 "body" => {
                     return Some(self.node_outputs.get(node_id)?.body.clone());
                 }
@@ -105,6 +118,12 @@ impl ExecutionContext {
     pub fn redact_output(&self, output: &mut NodeOutput) {
         let redactor = Redactor::new(&self.secrets);
         output.body = redactor.redact_str(&output.body);
+        if let Some(stdout) = &output.stdout {
+            output.stdout = Some(redactor.redact_str(stdout));
+        }
+        if let Some(stderr) = &output.stderr {
+            output.stderr = Some(redactor.redact_str(stderr));
+        }
         if let Some(url) = &output.request_url {
             output.request_url = Some(redactor.redact_str(url));
         }

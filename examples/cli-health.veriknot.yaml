@@ -1,0 +1,34 @@
+schema_version: 1
+id: sample-cli-health
+name: "Sample CLI & Rhai Check"
+description: "Contoh flow Hybrid AAA untuk menjalankan perintah CLI dan memvalidasi output JSON"
+schedule:
+  cron: "*/5 * * * *"
+  overlap_policy: skip_if_running
+
+nodes:
+  - id: check_cli_json
+    type: cli_act
+    aaa_role: act_assert
+    position: { x: 128, y: 192 }
+    config:
+      command: "echo"
+      args:
+        - '{"service":"veriknot","healthy":true,"workers":4}'
+      timeout_ms: 5000
+    assertions:
+      - type: exit_code
+        expect: 0
+      - type: json_schema
+        expect:
+          type: object
+          required: ["service", "healthy", "workers"]
+          properties:
+            healthy:
+              type: boolean
+            workers:
+              type: integer
+      - type: rhai
+        expr: "exit_code == 0 && json.healthy == true && json.workers >= 1"
+
+edges: []

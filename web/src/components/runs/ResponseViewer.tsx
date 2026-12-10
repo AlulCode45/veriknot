@@ -7,7 +7,7 @@ interface ResponseViewerProps {
 }
 
 export function ResponseViewer({ output }: ResponseViewerProps) {
-  const [tab, setTab] = useState<'body' | 'headers' | 'raw'>('body');
+  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'raw'>('body');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -29,9 +29,12 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
   }
 
   const headerEntries = Object.entries(output.headers ?? {});
+  const hasStderr = Boolean(output.stderr && output.stderr.length > 0);
   const displayText =
     tab === 'body'
       ? formattedBody
+      : tab === 'stderr'
+      ? output.stderr ?? ''
       : tab === 'raw'
       ? output.body
       : headerEntries.map(([k, v]) => `${k}: ${v}`).join('\n');
@@ -65,8 +68,11 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         <div className="flex items-center gap-1 text-[12px]">
           {(
             [
-              { id: 'body', label: 'Body' },
-              { id: 'headers', label: `Headers (${headerEntries.length})` },
+              { id: 'body', label: output.exit_code !== undefined ? 'Stdout' : 'Body' },
+              ...(hasStderr ? [{ id: 'stderr' as const, label: 'Stderr' }] : []),
+              ...(output.exit_code === undefined
+                ? [{ id: 'headers' as const, label: `Headers (${headerEntries.length})` }]
+                : []),
               { id: 'raw', label: 'Raw' },
             ] as const
           ).map((t) => (
@@ -87,6 +93,18 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          {output.exit_code !== undefined && (
+            <span
+              className="px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums"
+              style={{
+                background: output.exit_code === 0 ? 'var(--pass-soft)' : 'var(--fail-soft)',
+                color: output.exit_code === 0 ? 'var(--pass-strong)' : 'var(--fail-strong)',
+                borderRadius: 'var(--radius-chip)',
+              }}
+            >
+              exit {output.exit_code}
+            </span>
+          )}
           {output.truncated && (
             <span
               className="px-1.5 py-0.5 text-[11px] font-medium"

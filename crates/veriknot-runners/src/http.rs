@@ -143,6 +143,9 @@ impl NodeRunner for HttpActRunner {
 
         Ok(NodeOutput {
             status_code: Some(status_code),
+            exit_code: None,
+            stdout: None,
+            stderr: None,
             latency_ms,
             headers: resp_headers,
             body,

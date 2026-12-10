@@ -54,7 +54,21 @@ Menjalankan HTTP/REST request menggunakan `HttpActRunner`.
 ```
 *Catatan:* Response body lebih dari **256 KB** otomatis di-truncate (`truncated: true`).
 
-### 2.3 `assert`
+### 2.3 `cli_act`
+Menjalankan perintah CLI atau shell script lokal dengan `CliActRunner` (capture `exit_code`, `stdout`, `stderr`, dan auto-parse `body_json` jika `stdout` berupa JSON valid).
+```yaml
+- id: check_cli
+  type: cli_act
+  aaa_role: act_assert
+  config:
+    command: "echo"
+    args: ['{"status":"ok"}']
+    shell: false                # True untuk sh -c / cmd /C
+    cwd: "/app"                 # Opsional
+    timeout_ms: 30000           # Default: 30000
+```
+
+### 2.4 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
 ---
@@ -65,7 +79,7 @@ Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, a
 - `{{secret.KEY}}` — Dari secrets map (otomatis di-redact di output).
 - `{{vars.KEY}}` — Dari variabel yang diset node `arrange`.
 - `{{nodes.<id>.extract.<var>}}` — Dari hasil `extract` node sebelumnya.
-- `{{nodes.<id>.status_code}}`, `{{nodes.<id>.body}}`, `{{nodes.<id>.latency_ms}}` — Output langsung node sebelumnya.
+- `{{nodes.<id>.status_code}}`, `{{nodes.<id>.exit_code}}`, `{{nodes.<id>.body}}`, `{{nodes.<id>.stdout}}`, `{{nodes.<id>.stderr}}`, `{{nodes.<id>.latency_ms}}` — Output langsung node sebelumnya.
 
 ---
 
@@ -77,6 +91,8 @@ Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, a
 | `regex` | Pola regex (ambil group 1 jika ada, atau match penuh) | `'"token":"([^"]+)"'` |
 | `header` | Nama response header (case-insensitive) | `"x-request-id"` |
 | `status_code` | Tidak butuh expr khusus | `""` |
+| `exit_code` | Tidak butuh expr khusus | `""` |
+| `stdout` / `stderr` | Tidak butuh expr khusus | `""` |
 
 ---
 
@@ -91,6 +107,9 @@ Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, a
 | `jsonpath` | `body` | `expr: "$.data.id"`, `operator: exists \| eq \| neq \| gt \| lt \| contains \| matches`, `expect: 42` |
 | `latency_ms` | `latency` | `operator: lt \| lte \| gt \| gte \| eq`, `expect: 500` |
 | `header` | `headers` | `target: "header.content-type"`, `operator: exists \| eq \| contains \| matches`, `expect: "application/json"` |
+| `exit_code` | `exit_code` | `expect: 0` atau `[0, 2]` |
+| `json_schema` | `body` | `expect: { type: "object", required: ["ok"] }` |
+| `rhai` | `output` | `expr: "exit_code == 0 && json.ok == true"` (sandboxed `max_operations: 10000`) |
 
 ---
 

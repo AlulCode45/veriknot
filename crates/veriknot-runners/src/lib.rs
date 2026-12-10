@@ -1,6 +1,8 @@
+pub mod cli;
 pub mod executor;
 pub mod http;
 
+pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
 pub use http::HttpActRunner;
 
@@ -252,5 +254,78 @@ edges:
 
         let fail_node = res.nodes.iter().find(|n| n.node_id == "on_fail").unwrap();
         assert_eq!(fail_node.status, RunStatus::Passed);
+    }
+
+    #[tokio::test]
+    async fn tc010_cli_runner_json_schema_rhai_timeout_and_disable_flag() {
+        let yaml = r#"
+schema_version: 1
+id: cli-check
+name: "CLI Check"
+nodes:
+  - id: run_echo
+    type: cli_act
+    aaa_role: act_assert
+    config:
+      command: "echo"
+      args: ['{"status":"ok","items":2}']
+    assertions:
+      - type: exit_code
+        expect: 0
+      - type: json_schema
+        expect:
+          type: object
+          required: ["status", "items"]
+      - type: rhai
+        expr: "exit_code == 0 && json.items == 2"
+edges: []
+"#;
+        let flow = parse_flow_yaml(yaml).unwrap();
+        let executor = FlowExecutor::new();
+        let res = executor
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Passed);
+        assert_eq!(res.nodes[0].output.as_ref().unwrap().exit_code, Some(0));
+
+        // Disabled CLI runner check
+        let restricted = FlowExecutor::with_cli_runner(false);
+        let blocked = restricted
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(blocked.status, RunStatus::Failed);
+        assert!(blocked.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("disabled"));
+
+        // Timeout check
+        let timeout_yaml = r#"
+schema_version: 1
+id: cli-timeout
+name: "CLI Timeout"
+nodes:
+  - id: slow
+    type: cli_act
+    config:
+      command: "sleep"
+      args: ["5"]
+      timeout_ms: 150
+edges: []
+"#;
+        let timeout_flow = parse_flow_yaml(timeout_yaml).unwrap();
+        let timeout_res = executor
+            .execute(&timeout_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(timeout_res.status, RunStatus::Failed);
+        assert!(timeout_res.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("timed out"));
     }
 }

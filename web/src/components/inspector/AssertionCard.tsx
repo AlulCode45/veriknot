@@ -186,6 +186,47 @@ export function AssertionCard({
               borderRadius: 'var(--radius-control)',
             }}
           />
+        ) : rule.type === 'rhai' ? (
+          <input
+            type="text"
+            value={rule.expr ?? ''}
+            onChange={(e) => onChange({ expr: e.target.value })}
+            placeholder="status == 200 && json.ok == true"
+            aria-label="Rhai expression"
+            className="w-full border px-2 font-mono text-[12px]"
+            style={{
+              height: 'var(--control-h-sm)',
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          />
+        ) : rule.type === 'json_schema' ? (
+          <textarea
+            rows={4}
+            value={
+              typeof rule.expect === 'string'
+                ? rule.expect
+                : JSON.stringify(rule.expect ?? { type: 'object' }, null, 2)
+            }
+            onChange={(e) => {
+              try {
+                onChange({ expect: JSON.parse(e.target.value) });
+              } catch {
+                onChange({ expect: e.target.value });
+              }
+            }}
+            aria-label="JSON Schema"
+            spellCheck={false}
+            className="vk-mono w-full border p-2 text-[11px]"
+            style={{
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          />
         ) : rule.operator === 'exists' ? null : (
           <input
             type="text"
@@ -193,12 +234,21 @@ export function AssertionCard({
             onChange={(e) => {
               const raw = e.target.value;
               const num = Number(raw);
-              const numericType = rule.type === 'status_code' || rule.type === 'latency_ms';
+              const numericType =
+                rule.type === 'status_code' ||
+                rule.type === 'latency_ms' ||
+                rule.type === 'exit_code';
               onChange({
                 expect: numericType && raw !== '' && !Number.isNaN(num) ? num : raw,
               });
             }}
-            placeholder={rule.type === 'status_code' ? '200' : 'Expected value'}
+            placeholder={
+              rule.type === 'status_code'
+                ? '200'
+                : rule.type === 'exit_code'
+                ? '0'
+                : 'Expected value'
+            }
             aria-label="Expected value"
             className="w-full border px-2 font-mono text-[12px] tabular-nums"
             style={{

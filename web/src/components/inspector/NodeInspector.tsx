@@ -148,7 +148,7 @@ export function NodeInspector({
       operator: info?.defaultOperator,
       expect: info?.defaultExpect,
       pattern: kind === 'regex' ? '' : undefined,
-      expr: kind === 'jsonpath' ? '$.data' : undefined,
+      expr: kind === 'jsonpath' ? '$.data' : kind === 'rhai' ? 'status == 200' : undefined,
       target: kind === 'header' ? 'header.content-type' : undefined,
     };
     onChange({ ...node, assertions: [...assertions, newRule] });
@@ -203,7 +203,7 @@ export function NodeInspector({
           { id: 'settings', label: 'Settings' },
         ]
       : [
-          { id: 'request', label: 'Request' },
+          { id: 'request', label: node.type === 'cli_act' ? 'Command' : 'Request' },
           { id: 'assert', label: 'Assert', count: assertions.length || undefined },
           { id: 'settings', label: 'Settings' },
         ];
@@ -579,6 +579,83 @@ export function NodeInspector({
               )}
             </div>
           </>
+        )}
+
+        {tab === 'request' && node.type === 'cli_act' && (
+          <div className="space-y-3">
+            <label className="block space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Command
+              </span>
+              <TemplateInput
+                value={String(node.config?.command ?? '')}
+                onChange={(val) => updateConfig({ command: val })}
+                flowVars={flowVars}
+                placeholder="echo"
+                ariaLabel="CLI command"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Arguments (one per line)
+              </span>
+              <textarea
+                rows={3}
+                value={
+                  Array.isArray(node.config?.args)
+                    ? (node.config.args as string[]).join('\n')
+                    : ''
+                }
+                onChange={(e) =>
+                  updateConfig({
+                    args: e.target.value
+                      .split('\n')
+                      .filter((line) => line.length > 0),
+                  })
+                }
+                spellCheck={false}
+                placeholder='{"status":"ok"}'
+                aria-label="CLI arguments"
+                className="vk-mono w-full border p-2 text-[12px]"
+                style={{
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Working directory (optional)
+              </span>
+              <input
+                type="text"
+                value={String(node.config?.cwd ?? '')}
+                onChange={(e) => updateConfig({ cwd: e.target.value || undefined })}
+                placeholder="/app"
+                className="w-full border px-2.5 font-mono text-[12px]"
+                style={{
+                  height: 'var(--control-h)',
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-[12px]">
+              <span style={{ color: 'var(--text)' }}>Run inside shell (sh -c / cmd /C)</span>
+              <input
+                type="checkbox"
+                checked={Boolean(node.config?.shell)}
+                onChange={(e) => updateConfig({ shell: e.target.checked })}
+              />
+            </label>
+          </div>
         )}
 
         {tab === 'assert' && (

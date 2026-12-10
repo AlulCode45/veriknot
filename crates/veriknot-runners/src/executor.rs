@@ -1,3 +1,4 @@
+use crate::cli::CliActRunner;
 use crate::http::HttpActRunner;
 use crate::NodeRunner;
 use anyhow::Result;
@@ -13,6 +14,8 @@ use veriknot_core::{
 /// Orchestrates execution of a `FlowSpec` DAG using registered `NodeRunner`s.
 pub struct FlowExecutor {
     http_runner: HttpActRunner,
+    cli_runner: CliActRunner,
+    allow_cli_runner: bool,
 }
 
 impl Default for FlowExecutor {
@@ -23,8 +26,14 @@ impl Default for FlowExecutor {
 
 impl FlowExecutor {
     pub fn new() -> Self {
+        Self::with_cli_runner(true)
+    }
+
+    pub fn with_cli_runner(allow_cli_runner: bool) -> Self {
         Self {
             http_runner: HttpActRunner::new(),
+            cli_runner: CliActRunner::new(),
+            allow_cli_runner,
         }
     }
 
@@ -236,43 +245,30 @@ impl FlowExecutor {
                     error: None,
                 }
             }
-            "http_act" => match self.http_runner.execute(node, ctx).await {
-                Ok(output) => {
-                    let extracted = extract_values(&output, &node.extract);
-                    let assertions: Vec<AssertionOutcome> = node
-                        .assertions
-                        .iter()
-                        .map(|r| evaluate_assertion(&output, r))
-                        .collect();
-                    let all_passed = assertions.iter().all(|a| a.passed);
-                    NodeExecutionResult {
+            "http_act" => {
+                let res = self.http_runner.execute(node, ctx).await;
+                self.finish_runner_attempt(node, attempt, start, res)
+            }
+            "cli_act" => {
+                if !self.allow_cli_runner {
+                    return NodeExecutionResult {
                         node_id: node.id.clone(),
                         node_type: node.node_type.clone(),
-                        status: if all_passed {
-                            RunStatus::Passed
-                        } else {
-                            RunStatus::Failed
-                        },
-                        duration_ms: output.latency_ms,
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
                         attempts: attempt,
-                        output: Some(output),
-                        extracted,
-                        assertions,
-                        error: None,
-                    }
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(
+                            "CLI command runner is disabled by server policy (--disable-cli-runner)"
+                                .into(),
+                        ),
+                    };
                 }
-                Err(err) => NodeExecutionResult {
-                    node_id: node.id.clone(),
-                    node_type: node.node_type.clone(),
-                    status: RunStatus::Error,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                    attempts: attempt,
-                    output: None,
-                    extracted: HashMap::new(),
-                    assertions: Vec::new(),
-                    error: Some(err.to_string()),
-                },
-            },
+                let res = self.cli_runner.execute(node, ctx).await;
+                self.finish_runner_attempt(node, attempt, start, res)
+            }
             other => NodeExecutionResult {
                 node_id: node.id.clone(),
                 node_type: node.node_type.clone(),
@@ -283,6 +279,52 @@ impl FlowExecutor {
                 extracted: HashMap::new(),
                 assertions: Vec::new(),
                 error: Some(format!("Unsupported node type '{other}'")),
+            },
+        }
+    }
+
+    fn finish_runner_attempt(
+        &self,
+        node: &NodeSpec,
+        attempt: u32,
+        start: Instant,
+        res: Result<NodeOutput>,
+    ) -> NodeExecutionResult {
+        match res {
+            Ok(output) => {
+                let extracted = extract_values(&output, &node.extract);
+                let assertions: Vec<AssertionOutcome> = node
+                    .assertions
+                    .iter()
+                    .map(|r| evaluate_assertion(&output, r))
+                    .collect();
+                let all_passed = assertions.iter().all(|a| a.passed);
+                NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: if all_passed {
+                        RunStatus::Passed
+                    } else {
+                        RunStatus::Failed
+                    },
+                    duration_ms: output.latency_ms,
+                    attempts: attempt,
+                    output: Some(output),
+                    extracted,
+                    assertions,
+                    error: None,
+                }
+            }
+            Err(err) => NodeExecutionResult {
+                node_id: node.id.clone(),
+                node_type: node.node_type.clone(),
+                status: RunStatus::Error,
+                duration_ms: start.elapsed().as_millis() as u64,
+                attempts: attempt,
+                output: None,
+                extracted: HashMap::new(),
+                assertions: Vec::new(),
+                error: Some(err.to_string()),
             },
         }
     }

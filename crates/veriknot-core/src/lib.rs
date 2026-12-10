@@ -223,4 +223,89 @@ edges:
         assert!(!bad_outcome.passed);
         assert!(bad_outcome.message.contains("Invalid regex"));
     }
+
+    #[test]
+    fn tc009_exit_code_json_schema_rhai_and_cli_redaction() {
+        let mut secrets = HashMap::new();
+        secrets.insert("DB_PASS".into(), "secret-pg-123".into());
+        let ctx = ExecutionContext::new(HashMap::new(), secrets);
+
+        let mut cli_out = NodeOutput {
+            exit_code: Some(0),
+            stdout: Some(r#"{"ok":true,"count":3,"secret":"secret-pg-123"}"#.into()),
+            stderr: Some("warning: using secret-pg-123".into()),
+            body: r#"{"ok":true,"count":3,"secret":"secret-pg-123"}"#.into(),
+            body_json: Some(json!({"ok": true, "count": 3})),
+            latency_ms: 15,
+            ..Default::default()
+        };
+
+        let exit_ok = evaluate_assertion(
+            &cli_out,
+            &AssertionRule {
+                id: None,
+                kind: "exit_code".into(),
+                target: None,
+                operator: None,
+                expect: Some(json!(0)),
+                pattern: None,
+                expr: None,
+            },
+        );
+        assert!(exit_ok.passed);
+
+        let schema_ok = evaluate_assertion(
+            &cli_out,
+            &AssertionRule {
+                id: None,
+                kind: "json_schema".into(),
+                target: None,
+                operator: None,
+                expect: Some(json!({
+                    "type": "object",
+                    "required": ["ok", "count"],
+                    "properties": {
+                        "ok": { "type": "boolean" },
+                        "count": { "type": "integer", "minimum": 1 }
+                    }
+                })),
+                pattern: None,
+                expr: None,
+            },
+        );
+        assert!(schema_ok.passed, "{:?}", schema_ok);
+
+        let rhai_ok = evaluate_assertion(
+            &cli_out,
+            &AssertionRule {
+                id: None,
+                kind: "rhai".into(),
+                target: None,
+                operator: None,
+                expect: None,
+                pattern: None,
+                expr: Some("exit_code == 0 && json.ok == true && json.count >= 3".into()),
+            },
+        );
+        assert!(rhai_ok.passed, "{:?}", rhai_ok);
+
+        let rhai_loop = evaluate_assertion(
+            &cli_out,
+            &AssertionRule {
+                id: None,
+                kind: "rhai".into(),
+                target: None,
+                operator: None,
+                expect: None,
+                pattern: None,
+                expr: Some("loop { } true".into()),
+            },
+        );
+        assert!(!rhai_loop.passed);
+        assert!(rhai_loop.message.contains("Rhai evaluation error"));
+
+        ctx.redact_output(&mut cli_out);
+        assert!(!cli_out.stdout.as_deref().unwrap().contains("secret-pg-123"));
+        assert!(!cli_out.stderr.as_deref().unwrap().contains("secret-pg-123"));
+    }
 }

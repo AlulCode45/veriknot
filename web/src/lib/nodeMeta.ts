@@ -1,8 +1,8 @@
-import { Globe, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { Globe, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
 export interface NodeTypeMeta {
-  type: 'arrange' | 'http_act' | 'assert';
+  type: 'arrange' | 'http_act' | 'cli_act' | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
@@ -31,6 +31,15 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     usesAccentTile: true,
   },
   {
+    type: 'cli_act',
+    label: 'CLI Command',
+    shortDescription: 'Execute a local command or script and inspect exit code & stdout',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Terminal,
+    usesAccentTile: true,
+  },
+  {
     type: 'assert',
     label: 'Assert',
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
@@ -50,6 +59,8 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'Arrange';
     case 'http_act':
       return 'HTTP Request';
+    case 'cli_act':
+      return 'CLI Command';
     case 'assert':
       return 'Assert';
     default:
@@ -118,5 +129,19 @@ export const ASSERTION_META: Record<
     description: 'Validate a response header value or presence',
     defaultOperator: 'contains',
     defaultExpect: 'application/json',
+  },
+  exit_code: {
+    label: 'Exit code',
+    description: 'Check CLI process exit code (e.g. 0)',
+    defaultExpect: 0,
+  },
+  json_schema: {
+    label: 'JSON Schema',
+    description: 'Validate JSON output against a JSON Schema contract',
+    defaultExpect: { type: 'object' },
+  },
+  rhai: {
+    label: 'Rhai script',
+    description: 'Sandboxed custom expression (e.g. status == 200 && json.ok)',
   },
 };

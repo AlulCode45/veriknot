@@ -38,6 +38,9 @@ enum Commands {
         db: String,
         #[arg(long, default_value_t = 16)]
         concurrency: usize,
+        /// Disable cli_act node execution for shared/untrusted deployments
+        #[arg(long)]
+        disable_cli_runner: bool,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -78,6 +81,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             port,
             db,
             concurrency,
+            disable_cli_runner,
         } => {
             let storage = Arc::new(Storage::connect(&db).await?);
             if storage.list_flows().await?.is_empty() {
@@ -86,7 +90,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 }
             }
 
-            let executor = Arc::new(FlowExecutor::new());
+            let executor = Arc::new(FlowExecutor::with_cli_runner(!disable_cli_runner));
             let scheduler = Arc::new(Scheduler::new(storage.clone(), executor, concurrency));
 
             let (shutdown_tx, shutdown_rx) = watch::channel(false);

@@ -11,3 +11,5 @@ serde_yaml.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
 regex.workspace = true
+rhai.workspace = true
+jsonschema.workspace = true
