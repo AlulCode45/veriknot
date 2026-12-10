@@ -1,0 +1,10 @@
+[package]
+name = "veriknot-scheduler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+veriknot-core = { path = "../veriknot-core" }
+tokio.workspace = true
+anyhow.workspace = true

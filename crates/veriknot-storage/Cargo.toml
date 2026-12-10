@@ -1,0 +1,9 @@
+[package]
+name = "veriknot-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+veriknot-core = { path = "../veriknot-core" }
+anyhow.workspace = true

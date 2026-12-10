@@ -1,0 +1,17 @@
+[package]
+name = "veriknot-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "veriknot"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+tracing-subscriber.workspace = true
+veriknot-core = { path = "../veriknot-core" }
+veriknot-server = { path = "../veriknot-server" }
