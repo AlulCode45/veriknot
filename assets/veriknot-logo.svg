@@ -1,43 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110" width="420" height="110" role="img" aria-label="VeriKnot Logo">
-  <defs>
-    <linearGradient id="vk-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6366F1" />
-      <stop offset="55%" stop-color="#3B82F6" />
-      <stop offset="100%" stop-color="#10B981" />
-    </linearGradient>
-    <linearGradient id="vk-glow" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#10B981" stop-opacity="0.18" />
-    </linearGradient>
-    <style>
-      .vk-title { fill: #0F172A; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; font-weight: 800; font-size: 38px; letter-spacing: -0.03em; }
-      .vk-sub { fill: #475569; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; font-weight: 500; font-size: 12.5px; letter-spacing: 0.01em; }
-      .vk-badge { fill: #FFFFFF; stroke: url(#vk-grad); stroke-width: 2.5; }
-      @media (prefers-color-scheme: dark) {
-        .vk-title { fill: #F8FAFC; }
-        .vk-sub { fill: #94A3B8; }
-        .vk-badge { fill: #0F172A; }
-      }
-    </style>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 92" width="380" height="92" role="img" aria-label="VeriKnot Logo">
+  <style>
+    .vk-word { fill: #1B1F27; font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 700; font-size: 32px; letter-spacing: -0.025em; }
+    .vk-accent { fill: #2F6FED; }
+    .vk-tag { fill: #5B6472; font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 500; font-size: 12.5px; }
+    .vk-badge { fill: #2F6FED; }
+    .vk-underpass { stroke: #2F6FED; }
+    @media (prefers-color-scheme: dark) {
+      .vk-word { fill: #E7E9ED; }
+      .vk-accent { fill: #5B8DEF; }
+      .vk-tag { fill: #A0A8B5; }
+      .vk-badge { fill: #5B8DEF; }
+      .vk-underpass { stroke: #5B8DEF; }
+    }
+  </style>
 
-  <!-- Emblem Container -->
-  <rect x="10" y="13" width="84" height="84" rx="20" fill="url(#vk-glow)" stroke="url(#vk-grad)" stroke-width="2" />
+  <!-- Solid Geometric Emblem (64x64) -->
+  <g transform="translate(12, 14) scale(2)">
+    <rect x="0" y="0" width="32" height="32" rx="7" class="vk-badge" />
 
-  <!-- Interconnected Knot + Checkmark Flow (Arrange -> Act -> Assert) -->
-  <path d="M 31 54 C 31 37, 45 33, 49 48 C 52 58, 45 68, 52 72 C 61 77, 73 48, 77 36"
-        fill="none" stroke="url(#vk-grad)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Woven Horizontal Flow Strand (underpass) -->
+    <path d="M 8.5 16.5 L 23.5 16.5" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.55" />
 
-  <!-- Secondary Crossing Flow Strand -->
-  <path d="M 31 54 L 48 70 L 77 36"
-        fill="none" stroke="url(#vk-grad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
+    <!-- Primary V-Knot / Checkmark Stroke (gap mask + crisp white stroke) -->
+    <path d="M 9 11 L 15 22 L 23.5 10.5" fill="none" class="vk-underpass" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 9 11 L 15 22 L 23.5 10.5" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
 
-  <!-- 3 AAA Nodes: Arrange (Left), Act (Bottom), Assert (Top-Right) -->
-  <circle cx="31" cy="54" r="6" class="vk-badge" />
-  <circle cx="48" cy="70" r="6" class="vk-badge" />
-  <circle cx="77" cy="36" r="7" fill="#10B981" stroke="#FFFFFF" stroke-width="2.2" />
+    <!-- 3 AAA Anchor Nodes -->
+    <circle cx="9" cy="11" r="2.2" fill="#FFFFFF" />
+    <circle cx="15" cy="22" r="2.2" fill="#FFFFFF" />
+    <circle cx="23.5" cy="10.5" r="2.6" fill="#3DBA6F" stroke="#FFFFFF" stroke-width="1.3" />
+  </g>
 
   <!-- Wordmark & Tagline -->
-  <text x="112" y="57" class="vk-title">Veri<tspan fill="url(#vk-grad)">Knot</tspan></text>
-  <text x="114" y="79" class="vk-sub">Scheduled Visual AAA Testing &amp; Monitoring</text>
+  <text x="94" y="47" class="vk-word">Veri<tspan class="vk-accent">Knot</tspan></text>
+  <text x="95" y="68" class="vk-tag">Visual AAA testing &amp; synthetic monitoring</text>
 </svg>

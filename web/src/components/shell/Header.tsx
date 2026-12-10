@@ -93,23 +93,35 @@ export function Header({
       {/* Left: Brand mark + Breadcrumb + Cron chip */}
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex items-center gap-2">
-          <svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true">
-            <rect
-              x="1.5"
-              y="1.5"
-              width="25"
-              height="25"
-              rx="6"
-              fill="var(--accent)"
-            />
+          <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
             <path
-              d="M8.5 14.5 L12.5 18.5 L19.8 10"
+              d="M 8.5 16.5 L 23.5 16.5"
               fill="none"
               stroke="#FFFFFF"
-              strokeWidth="2.4"
+              strokeWidth="2"
+              strokeLinecap="round"
+              opacity="0.55"
+            />
+            <path
+              d="M 9 11 L 15 22 L 23.5 10.5"
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="5"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <path
+              d="M 9 11 L 15 22 L 23.5 10.5"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="9" cy="11" r="2.2" fill="#FFFFFF" />
+            <circle cx="15" cy="22" r="2.2" fill="#FFFFFF" />
+            <circle cx="23.5" cy="10.5" r="2.6" fill="var(--pass)" stroke="#FFFFFF" strokeWidth="1.3" />
           </svg>
           <span className="text-[14px] font-semibold tracking-tight" style={{ color: 'var(--text)' }}>
             VeriKnot
