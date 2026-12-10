@@ -1,0 +1,28 @@
+export type OutputPortId = 'pass' | 'fail' | 'always';
+
+export interface PortDef {
+  id: OutputPortId;
+  label: string;
+  topPx: number;
+  colorVar: string;
+}
+
+/** Shared exact pixel offsets for output handles and outside labels so they never misalign. */
+export const INPUT_PORT_TOP_PX = 38;
+
+export const OUTPUT_PORTS: PortDef[] = [
+  { id: 'pass', label: 'pass', topPx: 28, colorVar: 'var(--pass)' },
+  { id: 'fail', label: 'fail', topPx: 48, colorVar: 'var(--fail)' },
+  { id: 'always', label: 'always', topPx: 68, colorVar: 'var(--text-faint)' },
+];
+
+export function getPortColor(port: string): string {
+  switch (port) {
+    case 'fail':
+      return 'var(--fail)';
+    case 'always':
+      return 'var(--text-faint)';
+    default:
+      return 'var(--pass)';
+  }
+}

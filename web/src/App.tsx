@@ -1,83 +1,182 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ReactFlow,
   Background,
   BackgroundVariant,
-  Controls,
   MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
   addEdge,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Connection,
-  type Edge,
 } from '@xyflow/react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  Code2,
-  Command,
-  GitBranch,
-  Moon,
-  Play,
+  ArrowLeft,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
-  Save,
-  Sun,
+  Terminal,
 } from 'lucide-react';
 import { api } from './api';
+import { CanvasControls } from './components/canvas/CanvasControls';
+import { NodePicker } from './components/canvas/NodePicker';
+import type { OutputPortId } from './components/canvas/portConstants';
+import { VeriKnotEdge, type VeriKnotFlowEdge } from './components/canvas/VeriKnotEdge';
 import { VeriKnotNode, type VeriKnotFlowNode } from './components/canvas/VeriKnotNode';
-import { YamlEditor } from './components/code/YamlEditor';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
+import { FlowSummaryPanel } from './components/inspector/FlowSummaryPanel';
+import { NodeDetailModal } from './components/inspector/NodeDetailModal';
 import { NodeInspector } from './components/inspector/NodeInspector';
-import { DiffViewer } from './components/runs/DiffViewer';
-import { FlowSidebar } from './components/sidebar/FlowSidebar';
+import { RunsView } from './components/runs/RunsView';
+import { SettingsView } from './components/settings/SettingsView';
+import { YamlModal } from './components/settings/YamlModal';
+import { FlowSidebar } from './components/shell/FlowSidebar';
+import { Header, type MainTab, type SaveState } from './components/shell/Header';
+import { ToastStack, type ToastItem } from './components/ui/Toast';
 import { dumpFlowYaml, flowSpecToGraph, graphToFlowSpec, parseFlowYaml } from './flowSync';
-import type { FlowRunResult, FlowSpec, NodeSpec, RunStatus, StoredFlow, StoredRunSummary } from './types';
+import { autoLayoutSpec, GRID_SNAP, wouldCreateCycle } from './lib/layout';
+import type { NodeTypeMeta } from './lib/nodeMeta';
+import type {
+  EdgeSpec,
+  FlowRunResult,
+  FlowSpec,
+  NodeSpec,
+  RunStatus,
+  StoredFlow,
+  StoredRunSummary,
+} from './types';
 
 const NEW_FLOW_TEMPLATE = `schema_version: 1
 id: new-http-flow
-name: "New HTTP Verification Flow"
+name: "New HTTP verification"
 schedule:
   cron: "*/1 * * * *"
   overlap_policy: skip_if_running
-nodes:
-  - id: check_api
-    type: http_act
-    aaa_role: act_assert
-    position: { x: 140, y: 140 }
-    config:
-      method: GET
-      url: "https://httpbin.org/status/200"
-    assertions:
-      - type: status_code
-        expect: 200
+nodes: []
 edges: []
 `;
 
 const NODE_TYPES = { veriknot: VeriKnotNode };
+const EDGE_TYPES = { veriknot: VeriKnotEdge };
 
-export default function App() {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+function getInitialTheme(): 'light' | 'dark' {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+}
+
+type PickerTarget =
+  | { kind: 'canvas' }
+  | { kind: 'port'; sourceNodeId: string; port: OutputPortId }
+  | { kind: 'edge'; edgeId: string; source: string; target: string; port: string };
+
+function StudioInner() {
+  const rf = useReactFlow();
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const [activeTab, setActiveTab] = useState<MainTab>('editor');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [rightWidth, setRightWidth] = useState(356);
+
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [yamlModalOpen, setYamlModalOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
+
+  const [canvasLocked, setCanvasLocked] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(false);
 
   const [flows, setFlows] = useState<StoredFlow[]>([]);
   const [loadingFlows, setLoadingFlows] = useState(true);
   const [selectedFlowId, setSelectedFlowId] = useState<string | null>(null);
+  const [scheduleActive, setScheduleActive] = useState(false);
+
   const [yamlText, setYamlText] = useState<string>(NEW_FLOW_TEMPLATE);
-  const [viewMode, setViewMode] = useState<'visual' | 'yaml'>('visual');
-  const [rightTab, setRightTab] = useState<'inspector' | 'runs'>('inspector');
+  const [savedYamlSnapshot, setSavedYamlSnapshot] = useState<string>(NEW_FLOW_TEMPLATE);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+
+  // Undo / Redo stacks of YAML strings
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
+  // Runs state
   const [runs, setRuns] = useState<StoredRunSummary[]>([]);
-  const [activeRun, setActiveRun] = useState<FlowRunResult | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadingRuns, setLoadingRuns] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
+  const [selectedRun, setSelectedRun] = useState<FlowRunResult | null>(null);
+  const [canvasRunOverlay, setCanvasRunOverlay] = useState<FlowRunResult | null>(null);
+  const [viewingHistoricalRun, setViewingHistoricalRun] = useState(false);
+  const [running, setRunning] = useState(false);
+
+  const [lastStatusByFlow, setLastStatusByFlow] = useState<Record<string, RunStatus>>({});
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<VeriKnotFlowNode>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<VeriKnotFlowEdge>([]);
+
+  const pushToast = useCallback((tone: ToastItem['tone'], message: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, tone, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  // Track unsaved state
+  useEffect(() => {
+    if (saveState === 'saving') return;
+    setSaveState(yamlText === savedYamlSnapshot ? 'saved' : 'unsaved');
+  }, [yamlText, savedYamlSnapshot, saveState]);
+
+  // Warn on browser unload when unsaved
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (yamlText !== savedYamlSnapshot) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [yamlText, savedYamlSnapshot]);
+
+  const applyYamlChange = useCallback(
+    (nextYaml: string) => {
+      setUndoStack((prev) => [...prev.slice(-39), yamlText]);
+      setRedoStack([]);
+      setYamlText(nextYaml);
+    },
+    [yamlText]
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      setRedoStack((r) => [...r, yamlText]);
+      setYamlText(previous);
+      return prev.slice(0, -1);
+    });
+  }, [yamlText]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setUndoStack((u) => [...u, yamlText]);
+      setYamlText(next);
+      return prev.slice(0, -1);
+    });
+  }, [yamlText]);
 
   const { parsedSpec, parseError } = useMemo<{
     parsedSpec: FlowSpec | null;
@@ -86,553 +185,942 @@ export default function App() {
     try {
       return { parsedSpec: parseFlowYaml(yamlText), parseError: undefined };
     } catch (e) {
-      return { parsedSpec: null, parseError: String(e) };
+      return { parsedSpec: null, parseError: e instanceof Error ? e.message : String(e) };
     }
   }, [yamlText]);
 
-  const statusByNode = useMemo(() => {
-    const map: Record<string, { status: RunStatus; durationMs: number }> = {};
-    if (activeRun) {
-      for (const n of activeRun.nodes) {
-        map[n.node_id] = { status: n.status, durationMs: n.duration_ms };
+  // Extract flow-level vars from first arrange node
+  const flowVars = useMemo<Record<string, string>>(() => {
+    const arrange = parsedSpec?.nodes.find((n) => n.type === 'arrange');
+    if (arrange?.config?.vars && typeof arrange.config.vars === 'object') {
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(arrange.config.vars as Record<string, unknown>)) {
+        out[k] = String(v);
       }
+      return out;
     }
-    return map;
-  }, [activeRun]);
+    return {};
+  }, [parsedSpec]);
 
-  useEffect(() => {
-    if (!parsedSpec) return;
-    const g = flowSpecToGraph(parsedSpec, statusByNode);
-    setNodes(g.nodes);
-    setEdges(g.edges);
-  }, [parsedSpec, statusByNode, setNodes, setEdges]);
+  const loadRunsForFlow = useCallback(async (flowId: string) => {
+    setLoadingRuns(true);
+    setRunsError(null);
+    try {
+      const list = await api.listRuns(flowId, 30);
+      setRuns(list);
+      if (list[0]) {
+        setLastStatusByFlow((prev) => ({ ...prev, [flowId]: list[0].status }));
+      }
+    } catch (err) {
+      setRunsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingRuns(false);
+    }
+  }, []);
+
+  const selectStoredFlow = useCallback(
+    (flow: StoredFlow, skipGuard = false) => {
+      if (!skipGuard && yamlText !== savedYamlSnapshot) {
+        if (!window.confirm('You have unsaved changes. Discard them and switch flow?')) {
+          return;
+        }
+      }
+      let nextYaml = flow.dsl_yaml;
+      try {
+        const spec = parseFlowYaml(flow.dsl_yaml);
+        const needsLayout = spec.nodes.some(
+          (n) => !n.position || (n.position.x === 0 && n.position.y === 0)
+        );
+        if (needsLayout && spec.nodes.length > 0) {
+          nextYaml = dumpFlowYaml(autoLayoutSpec(spec));
+        }
+      } catch {
+        // Keep raw YAML so user can inspect/fix
+      }
+      setSelectedFlowId(flow.id);
+      setScheduleActive(flow.enabled);
+      setYamlText(nextYaml);
+      setSavedYamlSnapshot(nextYaml);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedNodeId(null);
+      setCanvasRunOverlay(null);
+      setViewingHistoricalRun(false);
+      setSelectedRun(null);
+      void loadRunsForFlow(flow.id);
+      setTimeout(() => {
+        rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 });
+      }, 40);
+    },
+    [loadRunsForFlow, rf, savedYamlSnapshot, yamlText]
+  );
 
   const loadFlows = useCallback(
-    async (selectId?: string) => {
+    async (preferId?: string) => {
       setLoadingFlows(true);
       try {
         const list = await api.listFlows();
         setFlows(list);
-        const target = list.find((f) => f.id === (selectId ?? selectedFlowId)) ?? list[0];
+        const target = list.find((f) => f.id === (preferId ?? selectedFlowId)) ?? list[0];
         if (target) {
-          setSelectedFlowId(target.id);
-          setYamlText(target.dsl_yaml);
+          selectStoredFlow(target, true);
         }
       } catch (err) {
-        setBanner({ type: 'err', text: `Failed to load flows: ${String(err)}` });
+        pushToast('error', `Failed to load flows: ${String(err)}`);
       } finally {
         setLoadingFlows(false);
       }
     },
-    [selectedFlowId]
+    [pushToast, selectStoredFlow, selectedFlowId]
   );
 
+  const initializedRef = useRef(false);
   useEffect(() => {
-    void loadFlows();
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      void loadFlows();
+    }
   }, [loadFlows]);
 
-  useEffect(() => {
-    if (!selectedFlowId) return;
-    api.listRuns(selectedFlowId, 20).then(setRuns).catch(() => setRuns([]));
-  }, [selectedFlowId]);
-
-  const syncGraphIntoYaml = useCallback(
-    (nextNodes: VeriKnotFlowNode[], nextEdges: Edge[]) => {
-      if (!parsedSpec) return;
-      const updated = graphToFlowSpec(parsedSpec, nextNodes, nextEdges);
-      setYamlText(dumpFlowYaml(updated));
+  // Node mutations
+  const updateSpec = useCallback(
+    (nextSpec: FlowSpec) => {
+      applyYamlChange(dumpFlowYaml(nextSpec));
     },
-    [parsedSpec]
+    [applyYamlChange]
   );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      if (!parsedSpec) return;
+      updateSpec({
+        ...parsedSpec,
+        nodes: parsedSpec.nodes.filter((n) => n.id !== nodeId),
+        edges: parsedSpec.edges.filter((e) => e.from !== nodeId && e.to !== nodeId),
+      });
+      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+    },
+    [parsedSpec, selectedNodeId, updateSpec]
+  );
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      if (!parsedSpec) return;
+      const src = parsedSpec.nodes.find((n) => n.id === nodeId);
+      if (!src) return;
+      const newId = `${src.id}_copy_${parsedSpec.nodes.length + 1}`;
+      const copy: NodeSpec = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: newId,
+        name: `${src.name || src.id} (copy)`,
+        position: {
+          x: (src.position?.x ?? 120) + 32,
+          y: (src.position?.y ?? 160) + 48,
+        },
+      };
+      updateSpec({ ...parsedSpec, nodes: [...parsedSpec.nodes, copy] });
+      setSelectedNodeId(newId);
+    },
+    [parsedSpec, updateSpec]
+  );
+
+  const handleToggleDisableNode = useCallback(
+    (nodeId: string) => {
+      if (!parsedSpec) return;
+      updateSpec({
+        ...parsedSpec,
+        nodes: parsedSpec.nodes.map((n) =>
+          n.id === nodeId
+            ? { ...n, config: { ...n.config, disabled: !n.config?.disabled } }
+            : n
+        ),
+      });
+    },
+    [parsedSpec, updateSpec]
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      if (!parsedSpec) return;
+      const idxMatch = edges.findIndex((e) => e.id === edgeId);
+      if (idxMatch < 0) return;
+      const targetEdge = edges[idxMatch];
+      updateSpec({
+        ...parsedSpec,
+        edges: parsedSpec.edges.filter(
+          (e) =>
+            !(
+              e.from === targetEdge.source &&
+              e.to === targetEdge.target &&
+              (e.source_port || 'pass') === (targetEdge.data?.source_port || 'pass')
+            )
+        ),
+      });
+    },
+    [edges, parsedSpec, updateSpec]
+  );
+
+  const handleInsertNodeFromPicker = useCallback(
+    (meta: NodeTypeMeta) => {
+      if (!parsedSpec || !pickerTarget) return;
+      const baseNum = parsedSpec.nodes.length + 1;
+      const newId = `${meta.type}_${baseNum}`;
+
+      let pos = { x: 128 + parsedSpec.nodes.length * 64, y: 208 };
+      let nextEdges: EdgeSpec[] = [...parsedSpec.edges];
+
+      if (pickerTarget.kind === 'port') {
+        const src = parsedSpec.nodes.find((n) => n.id === pickerTarget.sourceNodeId);
+        if (src?.position) {
+          pos = { x: src.position.x + 384, y: src.position.y };
+        }
+        nextEdges.push({
+          from: pickerTarget.sourceNodeId,
+          source_port: pickerTarget.port,
+          to: newId,
+        });
+      } else if (pickerTarget.kind === 'edge') {
+        const src = parsedSpec.nodes.find((n) => n.id === pickerTarget.source);
+        const dst = parsedSpec.nodes.find((n) => n.id === pickerTarget.target);
+        if (src?.position && dst?.position) {
+          pos = {
+            x: Math.round((src.position.x + dst.position.x) / 2),
+            y: Math.round((src.position.y + dst.position.y) / 2),
+          };
+        }
+        nextEdges = nextEdges.filter(
+          (e) =>
+            !(
+              e.from === pickerTarget.source &&
+              e.to === pickerTarget.target &&
+              (e.source_port || 'pass') === pickerTarget.port
+            )
+        );
+        nextEdges.push(
+          { from: pickerTarget.source, source_port: pickerTarget.port, to: newId },
+          { from: newId, source_port: 'pass', to: pickerTarget.target }
+        );
+      }
+
+      const newNode: NodeSpec = {
+        id: newId,
+        name: meta.label,
+        type: meta.type,
+        aaa_role: meta.defaultRole,
+        position: pos,
+        config:
+          meta.type === 'http_act'
+            ? { method: 'GET', url: 'https://api.example.com/health', timeout_ms: 15000 }
+            : meta.type === 'arrange'
+            ? { vars: { base_url: 'https://api.example.com' } }
+            : {},
+        assertions:
+          meta.type === 'arrange' ? [] : [{ type: 'status_code', expect: 200 }],
+      };
+
+      updateSpec({
+        ...parsedSpec,
+        nodes: [...parsedSpec.nodes, newNode],
+        edges: nextEdges,
+      });
+      setSelectedNodeId(newId);
+      setRightCollapsed(false);
+    },
+    [parsedSpec, pickerTarget, updateSpec]
+  );
+
+  // Sync YAML -> React Flow graph
+  useEffect(() => {
+    if (!parsedSpec) return;
+    const g = flowSpecToGraph(parsedSpec, canvasRunOverlay, {
+      readOnly: viewingHistoricalRun,
+      running,
+      onAddFromPort: (sourceNodeId, port) =>
+        setPickerTarget({ kind: 'port', sourceNodeId, port }),
+      onDuplicateNode: handleDuplicateNode,
+      onDeleteNode: handleDeleteNode,
+      onToggleDisableNode: handleToggleDisableNode,
+      onExpandNode: (nodeId) => setExpandedNodeId(nodeId),
+      onInsertBetween: (edgeId, source, target, port) =>
+        setPickerTarget({ kind: 'edge', edgeId, source, target, port }),
+      onDeleteEdge: handleDeleteEdge,
+    });
+    setNodes(g.nodes);
+    setEdges(g.edges);
+  }, [
+    parsedSpec,
+    canvasRunOverlay,
+    viewingHistoricalRun,
+    running,
+    handleDeleteEdge,
+    handleDeleteNode,
+    handleDuplicateNode,
+    handleToggleDisableNode,
+    setEdges,
+    setNodes,
+  ]);
 
   const onConnect = useCallback(
     (params: Connection) => {
-      const port = params.sourceHandle || 'pass';
-      const stroke =
-        port === 'fail'
-          ? 'var(--vk-fail)'
-          : port === 'always'
-          ? 'var(--vk-pending)'
-          : 'var(--vk-pass)';
+      if (!parsedSpec || !params.source || !params.target || viewingHistoricalRun) return;
+      if (wouldCreateCycle(parsedSpec.edges, params.source, params.target)) {
+        pushToast('error', 'Connection rejected: flows must remain acyclic (no loops).');
+        return;
+      }
+      const port = (params.sourceHandle || 'pass') as OutputPortId;
       setEdges((eds) => {
         const next = addEdge(
           {
             ...params,
-            label: port,
-            animated: port === 'pass',
-            style: { stroke, strokeWidth: 1.75 },
+            type: 'veriknot',
             data: { source_port: port },
-          },
+          } as VeriKnotFlowEdge,
           eds
         );
-        syncGraphIntoYaml(nodes, next);
+        applyYamlChange(dumpFlowYaml(graphToFlowSpec(parsedSpec, nodes, next)));
         return next;
       });
     },
-    [nodes, setEdges, syncGraphIntoYaml]
+    [applyYamlChange, nodes, parsedSpec, pushToast, setEdges, viewingHistoricalRun]
   );
 
-  const handleSave = useCallback(async () => {
-    setBusy(true);
-    setBanner(null);
-    try {
-      const currentYaml = parsedSpec
-        ? dumpFlowYaml(graphToFlowSpec(parsedSpec, nodes, edges))
-        : yamlText;
-      const saved = await api.saveFlow(currentYaml, true);
-      setBanner({ type: 'ok', text: `Saved '${saved.name}' (${saved.id})` });
-      await loadFlows(saved.id);
-    } catch (err) {
-      setBanner({ type: 'err', text: String(err) });
-    } finally {
-      setBusy(false);
-    }
-  }, [edges, loadFlows, nodes, parsedSpec, yamlText]);
+  const handleTidyUp = useCallback(() => {
+    if (!parsedSpec || viewingHistoricalRun) return;
+    const laidOut = autoLayoutSpec(parsedSpec);
+    updateSpec(laidOut);
+    setTimeout(() => {
+      rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 });
+    }, 40);
+  }, [parsedSpec, rf, updateSpec, viewingHistoricalRun]);
 
-  const handleRun = useCallback(async () => {
-    if (!selectedFlowId) return;
-    setBusy(true);
-    setBanner(null);
-    try {
-      const res = await api.runFlow(selectedFlowId);
-      setActiveRun(res);
-      setRightTab('runs');
-      setBanner({
-        type: res.status === 'PASSED' ? 'ok' : 'err',
-        text: `Run ${res.status} in ${res.duration_ms} ms`,
-      });
-      const updatedRuns = await api.listRuns(selectedFlowId, 20);
-      setRuns(updatedRuns);
-    } catch (err) {
-      setBanner({ type: 'err', text: String(err) });
-    } finally {
-      setBusy(false);
-    }
-  }, [selectedFlowId]);
-
-  const handleAddNode = useCallback(
-    (nodeType: 'arrange' | 'http_act' | 'assert') => {
-      if (!parsedSpec) return;
-      const id = `${nodeType}_${parsedSpec.nodes.length + 1}`;
-      const newNode: NodeSpec = {
-        id,
-        type: nodeType,
-        aaa_role: nodeType === 'arrange' ? 'arrange' : nodeType === 'assert' ? 'assert' : 'act_assert',
-        position: { x: 120 + parsedSpec.nodes.length * 160, y: 180 },
-        config:
-          nodeType === 'http_act'
-            ? { method: 'GET', url: 'https://httpbin.org/get' }
-            : nodeType === 'arrange'
-            ? { vars: { target_env: 'staging' } }
-            : {},
-        assertions: nodeType === 'arrange' ? [] : [{ type: 'status_code', expect: 200 }],
-      };
-      setYamlText(dumpFlowYaml({ ...parsedSpec, nodes: [...parsedSpec.nodes, newNode] }));
-      setSelectedNodeId(id);
-      setRightTab('inspector');
+  const handleSave = useCallback(
+    async (overrideActive?: boolean) => {
+      setSaveState('saving');
+      try {
+        const activeFlag = overrideActive ?? scheduleActive;
+        const currentYaml = parsedSpec
+          ? dumpFlowYaml(graphToFlowSpec(parsedSpec, nodes, edges))
+          : yamlText;
+        const saved = await api.saveFlow(currentYaml, activeFlag);
+        setSavedYamlSnapshot(currentYaml);
+        setYamlText(currentYaml);
+        setSaveState('saved');
+        setSelectedFlowId(saved.id);
+        setScheduleActive(saved.enabled);
+        const list = await api.listFlows();
+        setFlows(list);
+        pushToast('success', `Saved "${saved.name}"`);
+      } catch (err) {
+        setSaveState('unsaved');
+        pushToast('error', `Save failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
-    [parsedSpec]
+    [edges, nodes, parsedSpec, pushToast, scheduleActive, yamlText]
   );
 
-  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+S, Cmd/Ctrl+Enter)
+  const handleRun = useCallback(
+    async (flowIdOverride?: string) => {
+      const targetId = flowIdOverride ?? selectedFlowId;
+      if (!targetId) {
+        pushToast('info', 'Save this flow before running.');
+        return;
+      }
+      setRunning(true);
+      setViewingHistoricalRun(false);
+      try {
+        const res = await api.runFlow(targetId);
+        setCanvasRunOverlay(res);
+        setSelectedRun(res);
+        setLastStatusByFlow((prev) => ({ ...prev, [targetId]: res.status }));
+        await loadRunsForFlow(targetId);
+        pushToast(
+          res.status === 'PASSED' ? 'success' : 'error',
+          res.status === 'PASSED'
+            ? `Run passed in ${res.duration_ms} ms`
+            : `Run failed in ${res.duration_ms} ms`
+        );
+      } catch (err) {
+        pushToast('error', `Run error: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setRunning(false);
+      }
+    },
+    [loadRunsForFlow, pushToast, selectedFlowId]
+  );
+
+  const handleDeleteCurrentFlow = async () => {
+    if (!selectedFlowId) return;
+    if (!window.confirm('Delete this flow and its run history?')) return;
+    try {
+      await api.deleteFlow(selectedFlowId);
+      pushToast('info', 'Flow deleted');
+      setSelectedFlowId(null);
+      await loadFlows();
+    } catch (err) {
+      pushToast('error', String(err));
+    }
+  };
+
+  const handleDuplicateCurrentFlow = () => {
+    if (!parsedSpec) return;
+    const copyId = `${parsedSpec.id}-copy`;
+    const next: FlowSpec = {
+      ...parsedSpec,
+      id: copyId,
+      name: `${parsedSpec.name} (copy)`,
+    };
+    const nextYaml = dumpFlowYaml(next);
+    setSelectedFlowId(null);
+    setYamlText(nextYaml);
+    setSavedYamlSnapshot('');
+    pushToast('info', 'Duplicated flow — click Save to persist.');
+  };
+
+  const handleExportYaml = () => {
+    const blob = new Blob([yamlText], { type: 'text/yaml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${parsedSpec?.id ?? 'flow'}.veriknot.yaml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
       const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
-      if (e.key.toLowerCase() === 'k') {
+
+      if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((v) => !v);
-      } else if (e.key.toLowerCase() === 's') {
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void handleSave();
-      } else if (e.key === 'Enter') {
+        return;
+      }
+      if (mod && e.key === 'Enter') {
         e.preventDefault();
         void handleRun();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'z' && !inInput) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd' && selectedNodeId && !inInput) {
+        e.preventDefault();
+        handleDuplicateNode(selectedNodeId);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId && !inInput) {
+        e.preventDefault();
+        handleDeleteNode(selectedNodeId);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setPickerTarget(null);
+        setYamlModalOpen(false);
+        setExpandedNodeId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRun, handleSave]);
+  }, [
+    handleDeleteNode,
+    handleDuplicateNode,
+    handleRedo,
+    handleRun,
+    handleSave,
+    handleUndo,
+    selectedNodeId,
+  ]);
+
+  // Right panel drag resize
+  const startResizeRight = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = rightWidth;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(440, Math.max(300, startW + (startX - ev.clientX)));
+      setRightWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const selectedNodeSpec = useMemo(
     () => parsedSpec?.nodes.find((n) => n.id === selectedNodeId) ?? null,
     [parsedSpec, selectedNodeId]
   );
 
-  const handleUpdateNode = (updated: NodeSpec) => {
-    if (!parsedSpec) return;
-    const nextNodes = parsedSpec.nodes.map((n) => (n.id === updated.id ? updated : n));
-    setYamlText(dumpFlowYaml({ ...parsedSpec, nodes: nextNodes }));
-  };
-
-  const handleDeleteNode = (nodeId: string) => {
-    if (!parsedSpec) return;
-    const nextNodes = parsedSpec.nodes.filter((n) => n.id !== nodeId);
-    const nextEdges = parsedSpec.edges.filter((e) => e.from !== nodeId && e.to !== nodeId);
-    setYamlText(dumpFlowYaml({ ...parsedSpec, nodes: nextNodes, edges: nextEdges }));
-    setSelectedNodeId(null);
-  };
+  const expandedNodeSpec = useMemo(
+    () => parsedSpec?.nodes.find((n) => n.id === expandedNodeId) ?? null,
+    [parsedSpec, expandedNodeId]
+  );
 
   const paletteActions = useMemo<PaletteAction[]>(() => {
-    const base: PaletteAction[] = [
+    const list: PaletteAction[] = [
+      { id: 'run', category: 'Action', label: 'Run current flow', shortcut: 'Ctrl Enter', run: () => void handleRun() },
+      { id: 'save', category: 'Action', label: 'Save flow', shortcut: 'Ctrl S', run: () => void handleSave() },
+      { id: 'tidy', category: 'Canvas', label: 'Tidy up layout', run: handleTidyUp },
+      { id: 'add', category: 'Canvas', label: 'Add step', run: () => setPickerTarget({ kind: 'canvas' }) },
+      { id: 'yaml', category: 'View', label: 'Edit as YAML', run: () => setYamlModalOpen(true) },
+      { id: 'runs', category: 'View', label: 'Open Runs tab', run: () => setActiveTab('runs') },
       {
-        id: 'run',
-        category: 'Action',
-        label: 'Run Current Flow',
-        shortcut: '⌘Enter',
-        run: () => void handleRun(),
-      },
-      {
-        id: 'save',
-        category: 'Action',
-        label: 'Save Flow',
-        shortcut: '⌘S',
-        run: () => void handleSave(),
-      },
-      {
-        id: 'toggle-view',
+        id: 'theme',
         category: 'View',
-        label: viewMode === 'visual' ? 'Switch to YAML Editor' : 'Switch to Visual Graph',
-        run: () => setViewMode((v) => (v === 'visual' ? 'yaml' : 'visual')),
-      },
-      {
-        id: 'toggle-theme',
-        category: 'View',
-        label: theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
         run: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
-      },
-      {
-        id: 'add-arrange',
-        category: 'Node',
-        label: 'Add Arrange Node',
-        run: () => handleAddNode('arrange'),
-      },
-      {
-        id: 'add-http',
-        category: 'Node',
-        label: 'Add HTTP Act Node',
-        run: () => handleAddNode('http_act'),
-      },
-      {
-        id: 'add-assert',
-        category: 'Node',
-        label: 'Add Assert Node',
-        run: () => handleAddNode('assert'),
       },
     ];
     for (const f of flows) {
-      base.push({
+      list.push({
         id: `flow-${f.id}`,
         category: 'Flow',
-        label: `${f.name} (${f.id})`,
-        run: () => {
-          setSelectedFlowId(f.id);
-          setYamlText(f.dsl_yaml);
-          setActiveRun(null);
-        },
+        label: f.name,
+        run: () => selectStoredFlow(f),
       });
     }
-    return base;
-  }, [flows, handleAddNode, handleRun, handleSave, theme, viewMode]);
+    return list;
+  }, [flows, handleRun, handleSave, handleTidyUp, selectStoredFlow, theme]);
+
+  const handleUpdateFlowVars = (nextVars: Record<string, string>) => {
+    if (!parsedSpec) return;
+    const arrangeIdx = parsedSpec.nodes.findIndex((n) => n.type === 'arrange');
+    if (arrangeIdx >= 0) {
+      const nextNodes = parsedSpec.nodes.map((n, i) =>
+        i === arrangeIdx ? { ...n, config: { ...n.config, vars: nextVars } } : n
+      );
+      updateSpec({ ...parsedSpec, nodes: nextNodes });
+    } else {
+      const newArrange: NodeSpec = {
+        id: 'arrange_vars',
+        name: 'Arrange variables',
+        type: 'arrange',
+        aaa_role: 'arrange',
+        position: { x: 80, y: 192 },
+        config: { vars: nextVars },
+        assertions: [],
+      };
+      updateSpec({ ...parsedSpec, nodes: [newArrange, ...parsedSpec.nodes] });
+    }
+  };
 
   return (
-    <div className="flex h-screen flex-col" style={{ background: 'var(--vk-bg-canvas)', color: 'var(--vk-text-primary)' }}>
-      {/* Precision Top Bar */}
-      <header
-        className="flex items-center justify-between border-b px-4 py-2"
-        style={{
-          borderColor: 'var(--vk-border)',
-          background: 'var(--vk-bg-panel)',
-          zIndex: 'var(--vk-z-header)',
+    <div
+      className="flex h-screen flex-col overflow-hidden"
+      style={{ background: 'var(--bg-canvas)', color: 'var(--text)' }}
+    >
+      <Header
+        flowName={parsedSpec?.name ?? 'Untitled flow'}
+        cronExpr={parsedSpec?.schedule?.cron}
+        activeTab={activeTab}
+        scheduleActive={scheduleActive}
+        saveState={saveState}
+        canDelete={Boolean(selectedFlowId)}
+        onRenameFlow={(nextName) => {
+          if (parsedSpec) updateSpec({ ...parsedSpec, name: nextName });
         }}
-      >
-        <div className="flex items-center gap-3">
-          <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-            <rect
-              x="2"
-              y="2"
-              width="28"
-              height="28"
-              rx="6"
-              fill="var(--vk-accent-subtle)"
-              stroke="var(--vk-accent)"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M9 17 L14 22 L23 10"
-              fill="none"
-              stroke="var(--vk-accent)"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold tracking-tight">
-                {parsedSpec?.name ?? 'VeriKnot Studio'}
-              </h1>
-              <span
-                className="border px-1.5 py-0.5 font-mono text-[10px]"
-                style={{
-                  borderColor: 'var(--vk-border)',
-                  color: 'var(--vk-text-muted)',
-                  borderRadius: 'var(--vk-radius-sm)',
-                }}
-              >
-                {parsedSpec?.schedule?.cron ?? 'manual'}
-              </span>
-            </div>
-          </div>
-        </div>
+        onTabChange={setActiveTab}
+        onToggleActive={() => {
+          const next = !scheduleActive;
+          setScheduleActive(next);
+          if (selectedFlowId) void handleSave(next);
+        }}
+        onSave={() => void handleSave()}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onEditYaml={() => setYamlModalOpen(true)}
+        onExportYaml={handleExportYaml}
+        onDuplicateFlow={handleDuplicateCurrentFlow}
+        onDeleteFlow={() => void handleDeleteCurrentFlow()}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Open command palette"
-            className="hidden items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] sm:inline-flex"
-            style={{
-              borderColor: 'var(--vk-border)',
-              background: 'var(--vk-bg-input)',
-              color: 'var(--vk-text-secondary)',
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            <Command className="h-3 w-3" />
-            <span>K</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            className="border p-1.5"
-            style={{
-              borderColor: 'var(--vk-border)',
-              background: 'var(--vk-bg-elevated)',
-              color: 'var(--vk-text-secondary)',
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewMode(viewMode === 'visual' ? 'yaml' : 'visual')}
-            className="inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium"
-            style={{
-              borderColor: 'var(--vk-border)',
-              background: 'var(--vk-bg-elevated)',
-              color: 'var(--vk-text-primary)',
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            {viewMode === 'visual' ? (
-              <Code2 className="h-3.5 w-3.5" />
-            ) : (
-              <GitBranch className="h-3.5 w-3.5" />
-            )}
-            <span>{viewMode === 'visual' ? 'YAML' : 'Graph'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50"
-            style={{
-              borderColor: 'var(--vk-border)',
-              background: 'var(--vk-bg-elevated)',
-              color: 'var(--vk-text-primary)',
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy || !selectedFlowId}
-            onClick={() => void handleRun()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
-            style={{
-              background: 'var(--vk-accent)',
-              color: 'var(--vk-accent-fg)',
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>{busy ? 'Running...' : 'Run Flow'}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Status Banner */}
-      {banner && (
+      {/* Historical Run Read-Only Banner */}
+      {activeTab === 'editor' && viewingHistoricalRun && canvasRunOverlay && (
         <div
-          className="flex items-center gap-2 border-b px-4 py-1.5 font-mono text-[11px]"
+          className="flex items-center justify-between border-b px-4 py-1.5 text-[12px]"
           style={{
-            borderColor: banner.type === 'ok' ? 'var(--vk-pass-border)' : 'var(--vk-fail-border)',
-            background: banner.type === 'ok' ? 'var(--vk-pass-bg)' : 'var(--vk-fail-bg)',
-            color: banner.type === 'ok' ? 'var(--vk-pass)' : 'var(--vk-fail)',
+            background: 'var(--accent-soft)',
+            borderColor: 'var(--accent)',
+            color: 'var(--text)',
           }}
         >
-          {banner.type === 'ok' ? (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          )}
-          <span>{banner.text}</span>
+          <span>
+            Viewing run <code className="font-mono">{canvasRunOverlay.run_id.slice(0, 8)}</code>{' '}
+            (read-only overlay)
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setViewingHistoricalRun(false);
+              setCanvasRunOverlay(null);
+            }}
+            className="inline-flex items-center gap-1 font-semibold"
+            style={{ color: 'var(--accent)' }}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to editing
+          </button>
         </div>
       )}
 
-      {/* Main 3-Pane Workbench */}
       <div className="flex flex-1 overflow-hidden">
         <FlowSidebar
           flows={flows}
           loading={loadingFlows}
           selectedFlowId={selectedFlowId}
-          runs={runs}
-          onSelectFlow={(f) => {
-            setSelectedFlowId(f.id);
-            setYamlText(f.dsl_yaml);
-            setActiveRun(null);
-          }}
+          lastStatusByFlow={lastStatusByFlow}
+          collapsed={sidebarCollapsed}
+          theme={theme}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onSelectFlow={(f) => selectStoredFlow(f)}
           onNewFlow={() => {
             setSelectedFlowId(null);
-            setActiveRun(null);
+            setScheduleActive(false);
             setYamlText(NEW_FLOW_TEMPLATE);
+            setSavedYamlSnapshot(NEW_FLOW_TEMPLATE);
+            setSelectedNodeId(null);
+            setCanvasRunOverlay(null);
+            setActiveTab('editor');
           }}
-          onSelectRun={async (runId) => {
-            const detail = await api.getRun(runId);
-            setActiveRun(detail);
-            setRightTab('runs');
-          }}
+          onQuickRunFlow={(fid) => void handleRun(fid)}
         />
 
-        {/* Center Workbench */}
-        <main className="relative flex-1 overflow-hidden">
-          {viewMode === 'visual' ? (
-            <>
-              <div
-                className="absolute left-3 top-3 flex gap-1.5"
-                style={{ zIndex: 'var(--vk-z-canvas-controls)' }}
-              >
-                {(['arrange', 'http_act', 'assert'] as const).map((nt) => (
-                  <button
-                    key={nt}
-                    type="button"
-                    onClick={() => handleAddNode(nt)}
-                    className="inline-flex items-center gap-1 border px-2.5 py-1 font-mono text-[11px] font-medium"
+        {activeTab === 'editor' && (
+          <>
+            <main className="relative flex-1 overflow-hidden">
+              {parsedSpec && parsedSpec.nodes.length === 0 ? (
+                /* Empty Canvas State */
+                <div className="flex h-full items-center justify-center p-6">
+                  <div
+                    className="w-full max-w-md space-y-4 border p-6 text-center"
                     style={{
-                      borderColor: 'var(--vk-border-strong)',
-                      background: 'var(--vk-bg-panel)',
-                      color: 'var(--vk-text-primary)',
-                      borderRadius: 'var(--vk-radius-sm)',
+                      background: 'var(--surface-1)',
+                      borderColor: 'var(--border)',
+                      borderRadius: 'var(--radius-panel)',
+                      boxShadow: 'var(--shadow-node)',
                     }}
                   >
-                    <Plus className="h-3 w-3" style={{ color: 'var(--vk-accent)' }} />
-                    <span>{nt === 'arrange' ? 'Arrange' : nt === 'http_act' ? 'HTTP Act' : 'Assert'}</span>
-                  </button>
-                ))}
-              </div>
+                    <div className="space-y-1">
+                      <h2 className="text-[15px] font-semibold" style={{ color: 'var(--text)' }}>
+                        Start building your verification flow
+                      </h2>
+                      <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                        Chain Arrange, HTTP Request, and Assert steps to monitor endpoints on a schedule.
+                      </p>
+                    </div>
 
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                nodeTypes={NODE_TYPES}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onNodeDragStop={() => syncGraphIntoYaml(nodes, edges)}
-                onNodeClick={(_, node) => {
-                  setSelectedNodeId(node.id);
-                  setRightTab('inspector');
+                    <button
+                      type="button"
+                      onClick={() => setPickerTarget({ kind: 'canvas' })}
+                      className="inline-flex h-10 items-center gap-2 px-5 text-[13px] font-semibold"
+                      style={{
+                        background: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                        borderRadius: 'var(--radius-control)',
+                      }}
+                    >
+                      <Plus className="h-4 w-4" /> Add first step
+                    </button>
+
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setYamlModalOpen(true)}
+                        className="text-[12px] font-medium hover:underline"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        or paste YAML
+                      </button>
+                    </div>
+
+                    <div
+                      className="space-y-1 border p-2.5 text-left font-mono text-[11px]"
+                      style={{
+                        background: 'var(--surface-2)',
+                        borderColor: 'var(--border)',
+                        borderRadius: 'var(--radius-control)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5 font-sans text-[11px] font-medium">
+                        <Terminal className="h-3.5 w-3.5" /> CLI quick start
+                      </div>
+                      <div style={{ color: 'var(--text)' }}>
+                        veriknot run examples/http-health.veriknot.yaml
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  nodeTypes={NODE_TYPES}
+                  edgeTypes={EDGE_TYPES}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeDragStop={() => {
+                    if (parsedSpec && !viewingHistoricalRun) {
+                      applyYamlChange(dumpFlowYaml(graphToFlowSpec(parsedSpec, nodes, edges)));
+                    }
+                  }}
+                  onNodeClick={(_, node) => {
+                    setSelectedNodeId(node.id);
+                    setRightCollapsed(false);
+                  }}
+                  onPaneClick={() => setSelectedNodeId(null)}
+                  onConnect={onConnect}
+                  nodesDraggable={!canvasLocked && !viewingHistoricalRun}
+                  nodesConnectable={!canvasLocked && !viewingHistoricalRun}
+                  snapToGrid
+                  snapGrid={[GRID_SNAP, GRID_SNAP]}
+                  fitView
+                  fitViewOptions={{ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 }}
+                  minZoom={0.25}
+                  maxZoom={1.1}
+                  colorMode={theme}
+                >
+                  <Background
+                    variant={BackgroundVariant.Dots}
+                    color="var(--grid-dot)"
+                    gap={GRID_SNAP}
+                    size={1.2}
+                  />
+                  {showMinimap && (
+                    <MiniMap
+                      style={{ width: 160, height: 100 }}
+                      nodeColor="var(--border-strong)"
+                      maskColor={
+                        theme === 'dark' ? 'rgba(20, 22, 26, 0.7)' : 'rgba(246, 247, 249, 0.7)'
+                      }
+                    />
+                  )}
+                </ReactFlow>
+              )}
+
+              <CanvasControls
+                locked={canvasLocked}
+                showMinimap={showMinimap}
+                running={running}
+                canRun={Boolean(selectedFlowId)}
+                readOnly={viewingHistoricalRun}
+                lastRunBanner={canvasRunOverlay}
+                onZoomIn={() => rf.zoomIn()}
+                onZoomOut={() => rf.zoomOut()}
+                onFitView={() => rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 })}
+                onTidyUp={handleTidyUp}
+                onToggleLock={() => setCanvasLocked((v) => !v)}
+                onToggleMinimap={() => setShowMinimap((v) => !v)}
+                onOpenPicker={() => setPickerTarget({ kind: 'canvas' })}
+                onRunFlow={() => void handleRun()}
+                onViewRunResult={() => {
+                  if (canvasRunOverlay) {
+                    setSelectedRun(canvasRunOverlay);
+                    setActiveTab('runs');
+                  }
                 }}
-                onConnect={onConnect}
-                fitView
-                colorMode={theme}
-              >
-                <Background
-                  variant={BackgroundVariant.Dots}
-                  color="var(--vk-grid-dot)"
-                  gap={18}
-                  size={1.2}
-                />
-                <Controls />
-                <MiniMap
-                  nodeColor="var(--vk-border-strong)"
-                  maskColor={theme === 'dark' ? 'rgba(11, 14, 17, 0.7)' : 'rgba(246, 247, 244, 0.7)'}
-                />
-              </ReactFlow>
-            </>
-          ) : (
-            <YamlEditor
-              value={yamlText}
-              onChange={setYamlText}
-              valid={Boolean(parsedSpec)}
-              errorText={parseError}
-            />
-          )}
-        </main>
-
-        {/* Right Panel */}
-        <aside
-          className="flex w-96 shrink-0 flex-col border-l"
-          style={{
-            borderColor: 'var(--vk-border)',
-            background: 'var(--vk-bg-panel)',
-          }}
-        >
-          <div
-            className="grid grid-cols-2 border-b text-[11px] font-medium"
-            style={{ borderColor: 'var(--vk-border)', background: 'var(--vk-bg-elevated)' }}
-          >
-            <button
-              type="button"
-              onClick={() => setRightTab('inspector')}
-              className="border-b-2 py-2.5 uppercase tracking-wider"
-              style={{
-                borderColor: rightTab === 'inspector' ? 'var(--vk-accent)' : 'transparent',
-                color: rightTab === 'inspector' ? 'var(--vk-text-primary)' : 'var(--vk-text-muted)',
-              }}
-            >
-              Node Inspector
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab('runs')}
-              className="border-b-2 py-2.5 uppercase tracking-wider"
-              style={{
-                borderColor: rightTab === 'runs' ? 'var(--vk-accent)' : 'transparent',
-                color: rightTab === 'runs' ? 'var(--vk-text-primary)' : 'var(--vk-text-muted)',
-              }}
-            >
-              Run Result / Diff
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto">
-            {rightTab === 'inspector' ? (
-              <NodeInspector
-                node={selectedNodeSpec}
-                onChange={handleUpdateNode}
-                onDelete={handleDeleteNode}
               />
-            ) : (
-              <DiffViewer run={activeRun} />
+
+              {rightCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setRightCollapsed(false)}
+                  aria-label="Open inspector panel"
+                  title="Open inspector"
+                  className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center border"
+                  style={{
+                    zIndex: 'var(--z-controls)',
+                    background: 'var(--surface-1)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius-control)',
+                    boxShadow: 'var(--shadow-node)',
+                  }}
+                >
+                  <PanelRightOpen className="h-4 w-4" />
+                </button>
+              )}
+            </main>
+
+            {/* Resizable & Collapsible Right Panel */}
+            {!rightCollapsed && (
+              <div className="relative flex shrink-0" style={{ width: rightWidth }}>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize inspector panel"
+                  onMouseDown={startResizeRight}
+                  className="w-1 cursor-col-resize transition-colors hover:opacity-100"
+                  style={{ background: 'var(--border)' }}
+                />
+                <aside
+                  className="flex flex-1 flex-col overflow-hidden"
+                  style={{ background: 'var(--surface-1)' }}
+                >
+                  {selectedNodeSpec ? (
+                    <NodeInspector
+                      node={selectedNodeSpec}
+                      flowVars={flowVars}
+                      runResult={canvasRunOverlay?.nodes.find((n) => n.node_id === selectedNodeSpec.id)}
+                      onChange={(updated) => {
+                        if (!parsedSpec) return;
+                        updateSpec({
+                          ...parsedSpec,
+                          nodes: parsedSpec.nodes.map((n) => (n.id === updated.id ? updated : n)),
+                        });
+                      }}
+                      onExpand={() => setExpandedNodeId(selectedNodeSpec.id)}
+                      onClose={() => setSelectedNodeId(null)}
+                    />
+                  ) : (
+                    <div className="flex h-full flex-col">
+                      <div
+                        className="flex items-center justify-end border-b px-2 py-1.5"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setRightCollapsed(true)}
+                          aria-label="Collapse right panel"
+                          title="Collapse panel"
+                          className="inline-flex h-7 w-7 items-center justify-center"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <PanelRightClose className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex-1 overflow-y-auto">
+                        <FlowSummaryPanel
+                          spec={parsedSpec}
+                          lastRun={runs[0] ?? null}
+                          flowVars={flowVars}
+                          onUpdateCron={(cron) => {
+                            if (!parsedSpec) return;
+                            updateSpec({
+                              ...parsedSpec,
+                              schedule: cron.trim()
+                                ? { ...parsedSpec.schedule, cron }
+                                : undefined,
+                            });
+                          }}
+                          onUpdateFlowVars={handleUpdateFlowVars}
+                          onOpenRuns={() => setActiveTab('runs')}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </aside>
+              </div>
             )}
-          </div>
-        </aside>
+          </>
+        )}
+
+        {activeTab === 'runs' && (
+          <RunsView
+            flowId={selectedFlowId}
+            runs={runs}
+            loading={loadingRuns}
+            error={runsError}
+            selectedRun={selectedRun}
+            onSelectRun={async (runId) => {
+              try {
+                const detail = await api.getRun(runId);
+                setSelectedRun(detail);
+              } catch (err) {
+                pushToast('error', String(err));
+              }
+            }}
+            onRunFlow={() => void handleRun()}
+            onRetryLoad={() => {
+              if (selectedFlowId) void loadRunsForFlow(selectedFlowId);
+            }}
+            onShowOnCanvas={(run) => {
+              setCanvasRunOverlay(run);
+              setViewingHistoricalRun(true);
+              setActiveTab('editor');
+            }}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            spec={parsedSpec}
+            onChangeSpec={updateSpec}
+            onOpenYaml={() => setYamlModalOpen(true)}
+          />
+        )}
       </div>
+
+      <NodePicker
+        open={pickerTarget !== null}
+        title={
+          pickerTarget?.kind === 'port'
+            ? `Add step on "${pickerTarget.port}" port`
+            : pickerTarget?.kind === 'edge'
+            ? 'Insert step on connection'
+            : 'Add step'
+        }
+        onSelect={handleInsertNodeFromPicker}
+        onClose={() => setPickerTarget(null)}
+      />
+
+      <YamlModal
+        open={yamlModalOpen}
+        value={yamlText}
+        valid={Boolean(parsedSpec)}
+        errorText={parseError}
+        onChange={applyYamlChange}
+        onClose={() => setYamlModalOpen(false)}
+      />
+
+      <NodeDetailModal
+        node={expandedNodeSpec}
+        flowVars={flowVars}
+        lastRun={canvasRunOverlay ?? selectedRun}
+        onChangeNode={(updated) => {
+          if (!parsedSpec) return;
+          updateSpec({
+            ...parsedSpec,
+            nodes: parsedSpec.nodes.map((n) => (n.id === updated.id ? updated : n)),
+          });
+        }}
+        onClose={() => setExpandedNodeId(null)}
+      />
 
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         actions={paletteActions}
       />
+
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ReactFlowProvider>
+      <StudioInner />
+    </ReactFlowProvider>
   );
 }

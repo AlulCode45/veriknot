@@ -1,51 +1,179 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, Plus, Trash2 } from 'lucide-react';
-import type { AaaRole, AssertionRule, NodeSpec } from '../../types';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Maximize2, Plus, Trash2, X } from 'lucide-react';
+import { ASSERTION_META, getNodeMeta, getNodeTypeLabel } from '../../lib/nodeMeta';
+import type { AaaRole, AssertionRule, NodeExecutionResult, NodeSpec } from '../../types';
+import { CustomSelect } from '../ui/CustomSelect';
+import { AssertionCard } from './AssertionCard';
+import { TemplateInput } from './TemplateInput';
 
 interface NodeInspectorProps {
-  node: NodeSpec | null;
+  node: NodeSpec;
+  flowVars: Record<string, string>;
+  runResult?: NodeExecutionResult;
   onChange: (updated: NodeSpec) => void;
-  onDelete: (nodeId: string) => void;
+  onExpand?: () => void;
+  onClose?: () => void;
 }
 
-const ASSERTION_TYPES = [
-  'status_code',
-  'latency_ms',
-  'jsonpath',
-  'regex',
-  'contains',
-  'exact',
-  'header',
-];
+const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 
-export function NodeInspector({ node, onChange, onDelete }: NodeInspectorProps) {
-  const [tab, setTab] = useState<'arrange' | 'act' | 'assert'>('act');
+export function NodeInspector({
+  node,
+  flowVars,
+  runResult,
+  onChange,
+  onExpand,
+  onClose,
+}: NodeInspectorProps) {
+  const meta = getNodeMeta(node);
+  const Icon = meta.Icon;
+
+  const [tab, setTab] = useState<'arrange' | 'request' | 'assert' | 'settings'>(
+    node.type === 'arrange' ? 'arrange' : node.type === 'assert' ? 'assert' : 'request'
+  );
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(node.name || node.id);
+  const [bodyMode, setBodyMode] = useState<'json' | 'text'>(
+    typeof node.config?.body_raw === 'string' ? 'text' : 'json'
+  );
   const [bodyDraft, setBodyDraft] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!node) return;
+    setNameDraft(node.name || node.id);
     if (node.type === 'arrange') setTab('arrange');
     else if (node.type === 'assert') setTab('assert');
-    else setTab('act');
+    else setTab('request');
 
     if (node.config?.body_json !== undefined) {
+      setBodyMode('json');
       setBodyDraft(JSON.stringify(node.config.body_json, null, 2));
     } else if (typeof node.config?.body_raw === 'string') {
+      setBodyMode('text');
       setBodyDraft(node.config.body_raw);
     } else {
+      setBodyMode('json');
       setBodyDraft('');
     }
     setJsonError(null);
-  }, [node?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [node.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!node) {
-    return (
-      <div className="p-4 text-xs" style={{ color: 'var(--vk-text-muted)' }}>
-        Select a node on the canvas to inspect or edit its Arrange, Act, and Assert settings.
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [addMenuOpen]);
+
+  const updateConfig = (patch: Record<string, unknown>) => {
+    onChange({ ...node, config: { ...node.config, ...patch } });
+  };
+
+  const commitName = () => {
+    setRenaming(false);
+    const trimmed = nameDraft.trim();
+    if (trimmed) onChange({ ...node, name: trimmed });
+    else setNameDraft(node.name || node.id);
+  };
+
+  const headersObj =
+    node.config?.headers && typeof node.config.headers === 'object'
+      ? (node.config.headers as Record<string, string>)
+      : {};
+  const headerEntries = Object.entries(headersObj);
+
+  const updateHeader = (oldKey: string, newKey: string, newVal: string) => {
+    const next: Record<string, string> = {};
+    for (const [k, v] of headerEntries) {
+      if (k === oldKey) {
+        if (newKey.trim()) next[newKey] = newVal;
+      } else {
+        next[k] = v;
+      }
+    }
+    updateConfig({ headers: next });
+  };
+
+  const addHeader = () => {
+    updateConfig({ headers: { ...headersObj, [`X-Header-${headerEntries.length + 1}`]: '' } });
+  };
+
+  const removeHeader = (key: string) => {
+    const next = { ...headersObj };
+    delete next[key];
+    updateConfig({ headers: next });
+  };
+
+  const handleBodyChange = (raw: string) => {
+    setBodyDraft(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      const next: Record<string, unknown> = { ...node.config };
+      delete next.body_json;
+      delete next.body_raw;
+      setJsonError(null);
+      onChange({ ...node, config: next });
+      return;
+    }
+    if (bodyMode === 'text') {
+      const next: Record<string, unknown> = { ...node.config, body_raw: raw };
+      delete next.body_json;
+      setJsonError(null);
+      onChange({ ...node, config: next });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed);
+      const next: Record<string, unknown> = { ...node.config, body_json: parsed };
+      delete next.body_raw;
+      setJsonError(null);
+      onChange({ ...node, config: next });
+    } catch (e) {
+      setJsonError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const assertions = node.assertions ?? [];
+
+  const addAssertion = (kind: string) => {
+    const info = ASSERTION_META[kind];
+    const newRule: AssertionRule = {
+      type: kind,
+      operator: info?.defaultOperator,
+      expect: info?.defaultExpect,
+      pattern: kind === 'regex' ? '' : undefined,
+      expr: kind === 'jsonpath' ? '$.data' : undefined,
+      target: kind === 'header' ? 'header.content-type' : undefined,
+    };
+    onChange({ ...node, assertions: [...assertions, newRule] });
+    setAddMenuOpen(false);
+  };
+
+  const updateAssertion = (idx: number, patch: Partial<AssertionRule>) => {
+    onChange({
+      ...node,
+      assertions: assertions.map((a, i) => (i === idx ? { ...a, ...patch } : a)),
+    });
+  };
+
+  const moveAssertion = (idx: number, dir: -1 | 1) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= assertions.length) return;
+    const copy = [...assertions];
+    const [item] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, item);
+    onChange({ ...node, assertions: copy });
+  };
+
+  const removeAssertion = (idx: number) => {
+    onChange({ ...node, assertions: assertions.filter((_, i) => i !== idx) });
+  };
 
   const method = String(node.config?.method ?? 'GET');
   const url = String(node.config?.url ?? '');
@@ -57,405 +185,544 @@ export function NodeInspector({ node, onChange, onDelete }: NodeInspectorProps) 
     !url.startsWith('https://') &&
     !url.startsWith('{{');
 
-  const updateConfig = (patch: Record<string, unknown>) => {
-    onChange({ ...node, config: { ...node.config, ...patch } });
-  };
+  const varsObj =
+    node.config?.vars && typeof node.config.vars === 'object'
+      ? (node.config.vars as Record<string, string>)
+      : {};
+  const varEntries = Object.entries(varsObj);
 
-  const handleBodyBlur = () => {
-    const trimmed = bodyDraft.trim();
-    if (!trimmed) {
-      const next = { ...node.config };
-      delete next.body_json;
-      delete next.body_raw;
-      setJsonError(null);
-      onChange({ ...node, config: next });
-      return;
-    }
-    try {
-      const parsed = JSON.parse(trimmed);
-      setJsonError(null);
-      const next: Record<string, unknown> = { ...node.config, body_json: parsed };
-      delete next.body_raw;
-      onChange({ ...node, config: next });
-    } catch (e) {
-      setJsonError(String(e));
-    }
-  };
-
-  const assertions = node.assertions ?? [];
-
-  const updateAssertion = (idx: number, patch: Partial<AssertionRule>) => {
-    const next = assertions.map((a, i) => (i === idx ? { ...a, ...patch } : a));
-    onChange({ ...node, assertions: next });
-  };
-
-  const addAssertion = () => {
-    onChange({
-      ...node,
-      assertions: [...assertions, { type: 'status_code', expect: 200 }],
-    });
-  };
-
-  const removeAssertion = (idx: number) => {
-    onChange({
-      ...node,
-      assertions: assertions.filter((_, i) => i !== idx),
-    });
-  };
+  const tabs: { id: 'arrange' | 'request' | 'assert' | 'settings'; label: string; count?: number }[] =
+    node.type === 'arrange'
+      ? [
+          { id: 'arrange', label: 'Arrange', count: varEntries.length || undefined },
+          { id: 'settings', label: 'Settings' },
+        ]
+      : node.type === 'assert'
+      ? [
+          { id: 'assert', label: 'Assert', count: assertions.length || undefined },
+          { id: 'settings', label: 'Settings' },
+        ]
+      : [
+          { id: 'request', label: 'Request' },
+          { id: 'assert', label: 'Assert', count: assertions.length || undefined },
+          { id: 'settings', label: 'Settings' },
+        ];
 
   return (
-    <div className="flex h-full flex-col text-xs">
-      {/* Node Header */}
+    <div className="flex h-full flex-col">
+      {/* Inspector Header */}
       <div
-        className="flex items-center justify-between border-b px-3 py-2.5"
-        style={{ borderColor: 'var(--vk-border)' }}
+        className="flex items-center justify-between gap-2 border-b px-3.5 py-3"
+        style={{ borderColor: 'var(--border)' }}
       >
-        <div className="min-w-0">
-          <div className="truncate font-mono text-xs font-semibold" style={{ color: 'var(--vk-text-primary)' }}>
-            {node.id}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center"
+            style={{
+              background: meta.usesAccentTile ? 'var(--accent-soft)' : 'var(--surface-2)',
+              color: meta.usesAccentTile ? 'var(--accent)' : 'var(--text-muted)',
+              borderRadius: 8,
+            }}
+          >
+            <Icon className="h-4 w-4" />
           </div>
-          <div className="text-[11px]" style={{ color: 'var(--vk-text-muted)' }}>
-            {node.type} &bull; {node.aaa_role ?? 'act'}
+          <div className="min-w-0">
+            {renaming ? (
+              <input
+                autoFocus
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={commitName}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitName();
+                  if (e.key === 'Escape') {
+                    setNameDraft(node.name || node.id);
+                    setRenaming(false);
+                  }
+                }}
+                aria-label="Step name"
+                className="h-6 w-40 border px-1.5 text-[13px] font-semibold"
+                style={{
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--accent)',
+                  borderRadius: 'var(--radius-chip)',
+                  color: 'var(--text)',
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setRenaming(true)}
+                title="Click to rename (F2)"
+                className="block max-w-[180px] truncate text-left text-[13px] font-semibold hover:opacity-80"
+                style={{ color: 'var(--text)' }}
+              >
+                {node.name || node.id}
+              </button>
+            )}
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {getNodeTypeLabel(node.type, node.aaa_role)}
+            </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onDelete(node.id)}
-          aria-label={`Delete node ${node.id}`}
-          className="border p-1.5 hover:opacity-80"
-          style={{
-            borderColor: 'var(--vk-border)',
-            color: 'var(--vk-fail)',
-            borderRadius: 'var(--vk-radius-sm)',
-          }}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+
+        <div className="flex items-center gap-1">
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              aria-label="Expand step detail modal"
+              title="Expand view"
+              className="inline-flex h-7 w-7 items-center justify-center"
+              style={{ color: 'var(--text-muted)', borderRadius: 'var(--radius-chip)' }}
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close inspector"
+              title="Close (Esc)"
+              className="inline-flex h-7 w-7 items-center justify-center"
+              style={{ color: 'var(--text-muted)', borderRadius: 'var(--radius-chip)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* AAA Tabs */}
+      {/* Tabs */}
       <div
-        className="grid grid-cols-3 border-b text-[11px] font-medium"
-        style={{ borderColor: 'var(--vk-border)', background: 'var(--vk-bg-elevated)' }}
+        className="flex border-b px-2"
+        style={{ borderColor: 'var(--border)', background: 'var(--surface-1)' }}
       >
-        {(['arrange', 'act', 'assert'] as const).map((t) => {
-          const active = tab === t;
+        {tabs.map((t) => {
+          const active = tab === t.id;
           return (
             <button
-              key={t}
+              key={t.id}
               type="button"
-              onClick={() => setTab(t)}
-              className="border-b-2 py-2 uppercase tracking-wider"
-              style={{
-                borderColor: active ? 'var(--vk-accent)' : 'transparent',
-                color: active ? 'var(--vk-text-primary)' : 'var(--vk-text-muted)',
-              }}
+              onClick={() => setTab(t.id)}
+              className="relative flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium"
+              style={{ color: active ? 'var(--text)' : 'var(--text-muted)' }}
             >
-              {t}
+              <span>{t.label}</span>
+              {t.count !== undefined && (
+                <span
+                  className="px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+                  style={{
+                    background: active ? 'var(--accent-soft)' : 'var(--surface-2)',
+                    color: active ? 'var(--accent)' : 'var(--text-muted)',
+                    borderRadius: 'var(--radius-chip)',
+                  }}
+                >
+                  {t.count}
+                </span>
+              )}
+              {active && (
+                <span
+                  className="absolute bottom-0 left-2 right-2 h-[2px]"
+                  style={{ background: 'var(--accent)' }}
+                />
+              )}
             </button>
           );
         })}
       </div>
 
-      {/* Tab Body */}
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
+      {/* Body */}
+      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
         {tab === 'arrange' && (
-          <>
-            <label className="block space-y-1">
-              <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                Display Name
-              </span>
-              <input
-                type="text"
-                value={node.name ?? ''}
-                onChange={(e) => onChange({ ...node, name: e.target.value })}
-                placeholder={node.id}
-                className="w-full border px-2 py-1.5 text-xs"
-                style={{
-                  background: 'var(--vk-bg-input)',
-                  borderColor: 'var(--vk-border)',
-                  borderRadius: 'var(--vk-radius-sm)',
-                }}
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                AAA Role
-              </span>
-              <select
-                value={node.aaa_role ?? 'act_assert'}
-                onChange={(e) => onChange({ ...node, aaa_role: e.target.value as AaaRole })}
-                className="w-full border px-2 py-1.5 font-mono text-xs"
-                style={{
-                  background: 'var(--vk-bg-input)',
-                  borderColor: 'var(--vk-border)',
-                  borderRadius: 'var(--vk-radius-sm)',
-                }}
-              >
-                <option value="arrange">arrange</option>
-                <option value="act">act</option>
-                <option value="assert">assert</option>
-                <option value="arrange_act">arrange_act</option>
-                <option value="act_assert">act_assert</option>
-              </select>
-            </label>
-
-            {node.type === 'arrange' && (
-              <label className="block space-y-1">
-                <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                  Variables (JSON)
-                </span>
-                <textarea
-                  rows={5}
-                  value={JSON.stringify(node.config?.vars ?? {}, null, 2)}
-                  onChange={(e) => {
-                    try {
-                      updateConfig({ vars: JSON.parse(e.target.value) });
-                      setJsonError(null);
-                    } catch (err) {
-                      setJsonError(String(err));
-                    }
-                  }}
-                  spellCheck={false}
-                  className="vk-mono w-full border p-2 text-[11px]"
-                  style={{
-                    background: 'var(--vk-bg-input)',
-                    borderColor: 'var(--vk-border)',
-                    borderRadius: 'var(--vk-radius-sm)',
-                  }}
-                />
-              </label>
-            )}
-          </>
-        )}
-
-        {tab === 'act' && node.type === 'http_act' && (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="col-span-1 space-y-1">
-                <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                  Method
-                </span>
-                <select
-                  value={method}
-                  onChange={(e) => updateConfig({ method: e.target.value })}
-                  className="w-full border px-2 py-1.5 font-mono text-xs"
-                  style={{
-                    background: 'var(--vk-bg-input)',
-                    borderColor: 'var(--vk-border)',
-                    borderRadius: 'var(--vk-radius-sm)',
-                  }}
-                >
-                  {['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="col-span-2 space-y-1">
-                <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                  Timeout (ms)
-                </span>
-                <input
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={timeoutMs}
-                  onChange={(e) => updateConfig({ timeout_ms: Number(e.target.value) || 15000 })}
-                  className="w-full border px-2 py-1.5 font-mono text-xs tabular-nums"
-                  style={{
-                    background: 'var(--vk-bg-input)',
-                    borderColor: 'var(--vk-border)',
-                    borderRadius: 'var(--vk-radius-sm)',
-                  }}
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                Endpoint URL
-              </span>
-              <input
-                type="text"
-                value={url}
-                onChange={(e) => updateConfig({ url: e.target.value })}
-                placeholder="https://api.example.com/health"
-                className="w-full border px-2 py-1.5 font-mono text-xs"
-                style={{
-                  background: 'var(--vk-bg-input)',
-                  borderColor: urlInvalid ? 'var(--vk-fail)' : 'var(--vk-border)',
-                  borderRadius: 'var(--vk-radius-sm)',
-                }}
-              />
-              {urlInvalid && (
-                <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--vk-fail)' }}>
-                  <AlertCircle className="h-3 w-3" />
-                  <span>URL must start with http://, https://, or &#123;&#123;var&#125;&#125;</span>
-                </div>
-              )}
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-                JSON Body (optional)
-              </span>
-              <textarea
-                rows={5}
-                value={bodyDraft}
-                onChange={(e) => setBodyDraft(e.target.value)}
-                onBlur={handleBodyBlur}
-                placeholder='{"email": "{{env.TEST_EMAIL}}"}'
-                spellCheck={false}
-                className="vk-mono w-full border p-2 text-[11px]"
-                style={{
-                  background: 'var(--vk-bg-input)',
-                  borderColor: jsonError ? 'var(--vk-fail)' : 'var(--vk-border)',
-                  borderRadius: 'var(--vk-radius-sm)',
-                }}
-              />
-              {jsonError && (
-                <div className="text-[11px]" style={{ color: 'var(--vk-fail)' }}>
-                  Invalid JSON: {jsonError}
-                </div>
-              )}
-            </label>
-          </>
-        )}
-
-        {tab === 'act' && node.type !== 'http_act' && (
-          <div className="text-[11px]" style={{ color: 'var(--vk-text-muted)' }}>
-            Node type <code className="font-mono">{node.type}</code> has no HTTP transport settings. Use the Arrange or Assert tab.
-          </div>
-        )}
-
-        {tab === 'assert' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase" style={{ color: 'var(--vk-text-secondary)' }}>
-                Rules ({assertions.length})
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Variables
               </span>
               <button
                 type="button"
-                onClick={addAssertion}
-                className="inline-flex items-center gap-1 border px-2 py-1 text-[11px] font-medium"
+                onClick={() =>
+                  updateConfig({ vars: { ...varsObj, [`var_${varEntries.length + 1}`]: '' } })
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium"
                 style={{
-                  borderColor: 'var(--vk-border)',
-                  background: 'var(--vk-bg-elevated)',
-                  borderRadius: 'var(--vk-radius-sm)',
+                  background: 'var(--surface-2)',
+                  color: 'var(--text)',
+                  borderRadius: 'var(--radius-chip)',
                 }}
               >
-                <Plus className="h-3 w-3" /> Add Rule
+                <Plus className="h-3.5 w-3.5" /> Add
               </button>
             </div>
-
-            {assertions.map((rule, idx) => {
-              let regexErr: string | null = null;
-              if (rule.type === 'regex' && rule.pattern) {
-                try {
-                  new RegExp(rule.pattern);
-                } catch (e) {
-                  regexErr = String(e);
-                }
-              }
-              return (
-                <div
-                  key={idx}
-                  className="space-y-1.5 border p-2"
+            {varEntries.map(([k, v]) => (
+              <div key={k} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={k}
+                  onChange={(e) => {
+                    const next: Record<string, string> = {};
+                    for (const [ek, ev] of varEntries) {
+                      next[ek === k ? e.target.value : ek] = ev;
+                    }
+                    updateConfig({ vars: next });
+                  }}
+                  aria-label="Variable key"
+                  className="w-2/5 border px-2 font-mono text-[12px]"
                   style={{
-                    borderColor: regexErr ? 'var(--vk-fail)' : 'var(--vk-border)',
-                    background: 'var(--vk-bg-input)',
-                    borderRadius: 'var(--vk-radius-sm)',
+                    height: 'var(--control-h-sm)',
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius-control)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={v}
+                  onChange={(e) => updateConfig({ vars: { ...varsObj, [k]: e.target.value } })}
+                  aria-label={`Variable ${k} value`}
+                  className="flex-1 border px-2 font-mono text-[12px]"
+                  style={{
+                    height: 'var(--control-h-sm)',
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius-control)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...varsObj };
+                    delete next[k];
+                    updateConfig({ vars: next });
+                  }}
+                  aria-label={`Delete variable ${k}`}
+                  className="inline-flex h-8 w-8 items-center justify-center"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'request' && node.type === 'http_act' && (
+          <>
+            <div className="space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Method
+              </span>
+              <div
+                className="grid grid-cols-6 gap-1 p-1"
+                style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-control)' }}
+              >
+                {HTTP_METHODS.map((m) => {
+                  const active = method === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => updateConfig({ method: m })}
+                      className="py-1 font-mono text-[11px] font-semibold transition-colors"
+                      style={{
+                        background: active ? 'var(--surface-1)' : 'transparent',
+                        color: active ? 'var(--accent)' : 'var(--text-muted)',
+                        borderRadius: 'var(--radius-chip)',
+                        boxShadow: active ? 'var(--shadow-node)' : 'none',
+                      }}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Endpoint URL
+              </span>
+              <TemplateInput
+                value={url}
+                onChange={(val) => updateConfig({ url: val })}
+                flowVars={flowVars}
+                placeholder="https://api.example.com/v1/health"
+                ariaLabel="Endpoint URL"
+                invalid={urlInvalid}
+              />
+              {urlInvalid && (
+                <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--fail-strong)' }}>
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  URL must start with http://, https://, or a {'{{variable}}'}
+                </div>
+              )}
+            </div>
+
+            {/* Headers Key/Value Table */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Headers
+                </span>
+                <button
+                  type="button"
+                  onClick={addHeader}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius-chip)',
                   }}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <select
-                      value={rule.type}
-                      onChange={(e) => updateAssertion(idx, { type: e.target.value })}
-                      className="border px-1.5 py-1 font-mono text-[11px]"
-                      style={{
-                        background: 'var(--vk-bg-panel)',
-                        borderColor: 'var(--vk-border)',
-                        borderRadius: 'var(--vk-radius-sm)',
-                      }}
-                    >
-                      {ASSERTION_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => removeAssertion(idx)}
-                      aria-label={`Remove assertion ${idx + 1}`}
-                      className="p-1 hover:opacity-80"
-                      style={{ color: 'var(--vk-text-muted)' }}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-
-                  {rule.type === 'jsonpath' && (
-                    <input
-                      type="text"
-                      value={rule.expr ?? ''}
-                      onChange={(e) => updateAssertion(idx, { expr: e.target.value })}
-                      placeholder="$.data.id"
-                      className="w-full border px-2 py-1 font-mono text-[11px]"
-                      style={{
-                        background: 'var(--vk-bg-panel)',
-                        borderColor: 'var(--vk-border)',
-                        borderRadius: 'var(--vk-radius-sm)',
-                      }}
-                    />
-                  )}
-
-                  {rule.type === 'regex' ? (
-                    <input
-                      type="text"
-                      value={rule.pattern ?? ''}
-                      onChange={(e) => updateAssertion(idx, { pattern: e.target.value })}
-                      placeholder='"status"\s*:\s*"ok"'
-                      className="w-full border px-2 py-1 font-mono text-[11px]"
-                      style={{
-                        background: 'var(--vk-bg-panel)',
-                        borderColor: 'var(--vk-border)',
-                        borderRadius: 'var(--vk-radius-sm)',
-                      }}
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      value={rule.expect !== undefined ? String(rule.expect) : ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const num = Number(raw);
-                        updateAssertion(idx, {
-                          expect: raw !== '' && !Number.isNaN(num) && (rule.type === 'status_code' || rule.type === 'latency_ms') ? num : raw,
-                        });
-                      }}
-                      placeholder="Expected value"
-                      className="w-full border px-2 py-1 font-mono text-[11px]"
-                      style={{
-                        background: 'var(--vk-bg-panel)',
-                        borderColor: 'var(--vk-border)',
-                        borderRadius: 'var(--vk-radius-sm)',
-                      }}
-                    />
-                  )}
-
-                  {regexErr && (
-                    <div className="text-[10px]" style={{ color: 'var(--vk-fail)' }}>
-                      {regexErr}
-                    </div>
-                  )}
+                  <Plus className="h-3.5 w-3.5" /> Add header
+                </button>
+              </div>
+              {headerEntries.length === 0 ? (
+                <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                  No custom headers.
                 </div>
-              );
-            })}
+              ) : (
+                <div className="space-y-1.5">
+                  {headerEntries.map(([k, v]) => (
+                    <div key={k} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={k}
+                        onChange={(e) => updateHeader(k, e.target.value, v)}
+                        placeholder="Header"
+                        aria-label="Header name"
+                        className="w-2/5 border px-2 font-mono text-[12px]"
+                        style={{
+                          height: 'var(--control-h-sm)',
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      />
+                      <input
+                        type="text"
+                        value={v}
+                        onChange={(e) => updateHeader(k, k, e.target.value)}
+                        placeholder="Value"
+                        aria-label={`Header value for ${k}`}
+                        className="flex-1 border px-2 font-mono text-[12px]"
+                        style={{
+                          height: 'var(--control-h-sm)',
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeHeader(k)}
+                        aria-label={`Delete header ${k}`}
+                        className="inline-flex h-8 w-8 items-center justify-center"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Body Editor */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Body
+                </span>
+                <div
+                  className="inline-flex p-0.5 text-[11px]"
+                  style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-chip)' }}
+                >
+                  {(['json', 'text'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setBodyMode(m)}
+                      className="px-2 py-0.5 font-medium"
+                      style={{
+                        background: bodyMode === m ? 'var(--surface-1)' : 'transparent',
+                        color: bodyMode === m ? 'var(--text)' : 'var(--text-muted)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      {m === 'json' ? 'JSON' : 'Text'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <TemplateInput
+                multiline
+                rows={4}
+                value={bodyDraft}
+                onChange={handleBodyChange}
+                flowVars={flowVars}
+                placeholder={bodyMode === 'json' ? '{"email": "{{env.TEST_EMAIL}}"}' : 'Raw body...'}
+                ariaLabel="Request body"
+                invalid={Boolean(jsonError)}
+              />
+              {jsonError && (
+                <div className="text-[11px]" style={{ color: 'var(--fail-strong)' }}>
+                  Invalid JSON: {jsonError}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'assert' && (
+          <div className="space-y-3">
+            <div className="relative flex items-center justify-between" ref={addMenuRef}>
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Assertions
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-medium"
+                style={{
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add assertion
+              </button>
+
+              {addMenuOpen && (
+                <div
+                  className="absolute right-0 top-8 w-64 border p-1"
+                  style={{
+                    zIndex: 'var(--z-popover)',
+                    background: 'var(--surface-1)',
+                    borderColor: 'var(--border-strong)',
+                    borderRadius: 'var(--radius-control)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  {Object.entries(ASSERTION_META).map(([kind, info]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => addAssertion(kind)}
+                      className="block w-full px-2.5 py-1.5 text-left transition-colors hover:opacity-85"
+                      style={{ borderRadius: 'var(--radius-chip)' }}
+                    >
+                      <div className="text-[12px] font-medium" style={{ color: 'var(--text)' }}>
+                        {info.label}
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {info.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {assertions.length === 0 ? (
+              <div
+                className="border p-3 text-[12px]"
+                style={{
+                  borderColor: 'var(--border)',
+                  color: 'var(--text-muted)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              >
+                No assertions configured yet. Add a rule to verify status code, JSONPath, regex, or latency.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {assertions.map((rule, idx) => (
+                  <AssertionCard
+                    key={idx}
+                    rule={rule}
+                    index={idx}
+                    total={assertions.length}
+                    outcome={runResult?.assertions[idx]}
+                    onChange={(patch) => updateAssertion(idx, patch)}
+                    onMove={(dir) => moveAssertion(idx, dir)}
+                    onDelete={() => removeAssertion(idx)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'settings' && (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                Step role
+              </span>
+              <CustomSelect
+                value={node.aaa_role ?? 'act_assert'}
+                onChange={(val) => onChange({ ...node, aaa_role: val as AaaRole })}
+                ariaLabel="AAA step role"
+                options={[
+                  { value: 'arrange', label: 'Arrange' },
+                  { value: 'act', label: 'Request' },
+                  { value: 'assert', label: 'Assert' },
+                  { value: 'arrange_act', label: 'Arrange + Request' },
+                  { value: 'act_assert', label: 'HTTP Request + Assert' },
+                ]}
+              />
+            </div>
+
+            {node.type === 'http_act' && (
+              <>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="vk-node-timeout"
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Timeout (ms)
+                  </label>
+                  <input
+                    id="vk-node-timeout"
+                    type="number"
+                    min={100}
+                    step={100}
+                    value={timeoutMs}
+                    onChange={(e) => updateConfig({ timeout_ms: Number(e.target.value) || 15000 })}
+                    className="w-full border px-2.5 font-mono text-[12px] tabular-nums"
+                    style={{
+                      height: 'var(--control-h)',
+                      background: 'var(--surface-2)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--text)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  />
+                </div>
+
+                <label className="flex items-center justify-between text-[12px]">
+                  <span style={{ color: 'var(--text)' }}>Follow redirects</span>
+                  <input
+                    type="checkbox"
+                    checked={node.config?.follow_redirects !== false}
+                    onChange={(e) => updateConfig({ follow_redirects: e.target.checked })}
+                  />
+                </label>
+              </>
+            )}
+
+            <div className="border-t pt-3 text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--text-faint)' }}>
+              Internal ID: <code className="font-mono">{node.id}</code>
+            </div>
           </div>
         )}
       </div>

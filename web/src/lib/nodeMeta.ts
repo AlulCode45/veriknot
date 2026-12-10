@@ -1,0 +1,122 @@
+import { Globe, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import type { AaaRole, NodeSpec } from '../types';
+
+export interface NodeTypeMeta {
+  type: 'arrange' | 'http_act' | 'assert';
+  label: string;
+  shortDescription: string;
+  group: 'Arrange' | 'Request' | 'Assert';
+  defaultRole: AaaRole;
+  Icon: LucideIcon;
+  usesAccentTile: boolean;
+}
+
+export const NODE_CATALOG: NodeTypeMeta[] = [
+  {
+    type: 'arrange',
+    label: 'Arrange',
+    shortDescription: 'Define variables and test inputs before requests run',
+    group: 'Arrange',
+    defaultRole: 'arrange',
+    Icon: SlidersHorizontal,
+    usesAccentTile: false,
+  },
+  {
+    type: 'http_act',
+    label: 'HTTP Request',
+    shortDescription: 'Call an HTTP/REST endpoint with optional inline assertions',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Globe,
+    usesAccentTile: true,
+  },
+  {
+    type: 'assert',
+    label: 'Assert',
+    shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
+    group: 'Assert',
+    defaultRole: 'assert',
+    Icon: ShieldCheck,
+    usesAccentTile: false,
+  },
+];
+
+export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
+  if (nodeType === 'http_act' && role === 'act_assert') {
+    return 'HTTP Request + Assert';
+  }
+  switch (nodeType) {
+    case 'arrange':
+      return 'Arrange';
+    case 'http_act':
+      return 'HTTP Request';
+    case 'assert':
+      return 'Assert';
+    default:
+      return 'Step';
+  }
+}
+
+export function getAaaRoleLabel(role?: AaaRole): string {
+  switch (role) {
+    case 'arrange':
+      return 'Arrange';
+    case 'act':
+      return 'Act';
+    case 'assert':
+      return 'Assert';
+    case 'arrange_act':
+      return 'Arrange + Request';
+    case 'act_assert':
+      return 'HTTP Request + Assert';
+    default:
+      return 'Request';
+  }
+}
+
+export function getNodeMeta(node: Pick<NodeSpec, 'type'>): NodeTypeMeta {
+  return NODE_CATALOG.find((item) => item.type === node.type) ?? NODE_CATALOG[1];
+}
+
+export const ASSERTION_META: Record<
+  string,
+  { label: string; description: string; defaultOperator?: string; defaultExpect?: unknown }
+> = {
+  status_code: {
+    label: 'Status code',
+    description: 'Check HTTP response status (200, 2xx, or list)',
+    defaultExpect: 200,
+  },
+  latency_ms: {
+    label: 'Latency (ms)',
+    description: 'Ensure response time stays within SLA',
+    defaultOperator: 'lt',
+    defaultExpect: 500,
+  },
+  jsonpath: {
+    label: 'JSONPath',
+    description: 'Inspect a JSON field by path (e.g. $.data.id)',
+    defaultOperator: 'exists',
+    defaultExpect: '',
+  },
+  regex: {
+    label: 'Regex match',
+    description: 'Match response body against a regular expression',
+  },
+  contains: {
+    label: 'Contains text',
+    description: 'Verify body or header includes a substring',
+    defaultExpect: '',
+  },
+  exact: {
+    label: 'Exact match',
+    description: 'Require exact equality with expected value',
+    defaultExpect: '',
+  },
+  header: {
+    label: 'Response header',
+    description: 'Validate a response header value or presence',
+    defaultOperator: 'contains',
+    defaultExpect: 'application/json',
+  },
+};

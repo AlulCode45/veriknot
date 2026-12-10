@@ -45,7 +45,7 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
   return (
     <div
       className="fixed inset-0 flex items-start justify-center pt-[14vh]"
-      style={{ zIndex: 'var(--vk-z-palette)', background: 'rgba(0, 0, 0, 0.5)' }}
+      style={{ zIndex: 'var(--z-modal)', background: 'var(--backdrop)' }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -54,18 +54,18 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
       <div
         className="w-full max-w-lg overflow-hidden border"
         style={{
-          background: 'var(--vk-bg-panel)',
-          borderColor: 'var(--vk-border-strong)',
-          borderRadius: 'var(--vk-radius-md)',
-          boxShadow: 'var(--vk-shadow-popover)',
+          background: 'var(--surface-1)',
+          borderColor: 'var(--border-strong)',
+          borderRadius: 'var(--radius-panel)',
+          boxShadow: 'var(--shadow-float)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center gap-2 border-b px-3 py-2.5"
-          style={{ borderColor: 'var(--vk-border)' }}
+          className="flex items-center gap-2 border-b px-3.5 py-2.5"
+          style={{ borderColor: 'var(--border)' }}
         >
-          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--vk-text-muted)' }} />
+          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--text-faint)' }} />
           <input
             ref={inputRef}
             type="text"
@@ -86,25 +86,25 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
                 onClose();
               }
             }}
-            placeholder="Type a command or flow name..."
-            className="w-full bg-transparent text-xs focus:outline-none"
-            style={{ color: 'var(--vk-text-primary)' }}
+            placeholder="Search flows or run a command..."
+            className="w-full bg-transparent text-[13px] focus:outline-none"
+            style={{ color: 'var(--text)' }}
           />
           <kbd
             className="border px-1.5 py-0.5 font-mono text-[10px]"
             style={{
-              borderColor: 'var(--vk-border)',
-              color: 'var(--vk-text-muted)',
-              borderRadius: 'var(--vk-radius-sm)',
+              borderColor: 'var(--border)',
+              color: 'var(--text-faint)',
+              borderRadius: 'var(--radius-chip)',
             }}
           >
-            ESC
+            Esc
           </kbd>
         </div>
 
         <div className="max-h-72 overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs" style={{ color: 'var(--vk-text-muted)' }}>
+            <div className="px-3 py-6 text-center text-[12px]" style={{ color: 'var(--text-muted)' }}>
               No matching commands.
             </div>
           ) : (
@@ -119,32 +119,26 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
                     action.run();
                     onClose();
                   }}
-                  className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs"
+                  className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px]"
                   style={{
-                    borderRadius: 'var(--vk-radius-sm)',
-                    background: selected ? 'var(--vk-bg-hover)' : 'transparent',
-                    color: 'var(--vk-text-primary)',
+                    borderRadius: 'var(--radius-control)',
+                    background: selected ? 'var(--surface-2)' : 'transparent',
+                    color: 'var(--text)',
                   }}
                 >
                   <div className="flex items-center gap-2">
-                    <Command className="h-3 w-3" style={{ color: 'var(--vk-accent)' }} />
-                    <span
-                      className="font-mono text-[10px] uppercase"
-                      style={{ color: 'var(--vk-text-muted)' }}
-                    >
+                    <Command className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                    <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
                       {action.category}
                     </span>
-                    <span>{action.label}</span>
+                    <span className="font-medium">{action.label}</span>
                   </div>
                   {action.shortcut ? (
-                    <kbd
-                      className="font-mono text-[10px]"
-                      style={{ color: 'var(--vk-text-muted)' }}
-                    >
+                    <kbd className="font-mono text-[10px]" style={{ color: 'var(--text-faint)' }}>
                       {action.shortcut}
                     </kbd>
                   ) : selected ? (
-                    <CornerDownLeft className="h-3 w-3" style={{ color: 'var(--vk-text-muted)' }} />
+                    <CornerDownLeft className="h-3.5 w-3.5" style={{ color: 'var(--text-faint)' }} />
                   ) : null}
                 </button>
               );

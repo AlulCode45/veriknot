@@ -28,7 +28,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `web/`: VeriKnot Studio interaktif dengan `@xyflow/react`, sinkronisasi dua arah **Visual ↔ YAML**, Node Inspector, dan **Expected vs Actual Diff Viewer**.
   - `veriknot-cli`: `veriknot serve` terhubung ke `Storage` SQLite WAL, background `Scheduler`, dan auto-seed flow contoh saat database kosong.
   - Dokumentasi baru: `docs/api-reference.md`.
-- **Web Studio UI Redesign:**
-  - Design tokens (`web/src/styles/tokens.css`) dengan tema Dark default + Light theme sungguhan, aksen tunggal Signal Teal, serta font lokal `@fontsource/ibm-plex-sans` dan `@fontsource/jetbrains-mono`.
-  - Custom `VeriKnotNode` dengan anatomi Hybrid AAA, 3 port berbeda bentuk/warna/label (`pass` / `fail` / `always`), dan status indikator aksesibel.
-  - `NodeInspector` (tab Arrange / Act / Assert), `DiffViewer` (Git-style Expected vs Actual diff + Alert State Timeline), `YamlEditor` (line gutter + sync status), `FlowSidebar` (filter + sparkline + empty CLI state), dan `CommandPalette` (`Cmd/Ctrl+K`).
+- **Web Studio UI Redesign (Industrial Workflow Editor):**
+  - Design tokens (`web/src/styles/tokens.css`) dengan tema **Light default** (`#F6F7F9`/`#FFFFFF`/`#2F6FED`) + **Dark theme** (`#14161A`/`#1B1E24`/`#5B8DEF`), sentence case, serta font lokal `@fontsource-variable/geist` dan `@fontsource-variable/geist-mono`.
+  - App Shell baru (`Header` 52px dengan inline rename, tab `Editor | Runs | Settings`, toggle `Active/Paused`, `Saved/Unsaved`, `...` menu; `FlowSidebar` 240px collapsible ke rail 56px tanpa Recent Runs).
+  - Canvas & Node bergaya workflow editor: `VeriKnotNode` 264px (icon tile 36px, port lingkaran 10px dengan konstanta offset `28/48/68px` sejajar label luar + tombol `+`, hover toolbar), `VeriKnotEdge` solid bezier dengan hover `+`/`×`, auto-layout topologis (`Tidy up`), `NodePicker`, kontrol zoom/minimap 160x100, serta floating `Run flow`.
+  - `FlowSummaryPanel`, `NodeInspector` (tab `Arrange | Request | Assert | Settings`, `CustomSelect`, `TemplateInput` dengan highlight `{{ }}` & preview interpolasi, `AssertionCard` terstruktur), `NodeDetailModal` (3 kolom Input/Settings/Output), `RunsView` (filter, waterfall, `Show on canvas`, `DiffViewer` Unified/Split, `ResponseViewer`, `AlertTimeline`), `SettingsView`, `YamlModal`, Undo/Redo, dan pintasan keyboard.

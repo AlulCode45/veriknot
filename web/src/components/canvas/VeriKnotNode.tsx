@@ -1,82 +1,63 @@
+import { useState } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
-  CheckCircle2,
-  Clock,
-  Globe,
-  MinusCircle,
+  Check,
+  Copy,
+  Loader2,
+  Maximize2,
+  Minus,
+  Plus,
+  Power,
   ShieldCheck,
-  SlidersHorizontal,
-  XCircle,
+  Trash2,
+  X,
 } from 'lucide-react';
-import type { NodeSpec, RunStatus } from '../../types';
+import { getNodeMeta } from '../../lib/nodeMeta';
+import type { NodeExecutionResult, NodeSpec } from '../../types';
+import { INPUT_PORT_TOP_PX, OUTPUT_PORTS, type OutputPortId } from './portConstants';
 
 export interface VeriKnotNodeData extends Record<string, unknown> {
   spec: NodeSpec;
-  runStatus?: RunStatus;
-  durationMs?: number;
+  runResult?: NodeExecutionResult;
   isRunning?: boolean;
+  connectedPorts: string[];
+  readOnly?: boolean;
+  onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
+  onDuplicateNode?: (nodeId: string) => void;
+  onDeleteNode?: (nodeId: string) => void;
+  onToggleDisableNode?: (nodeId: string) => void;
+  onExpandNode?: (nodeId: string) => void;
 }
 
 export type VeriKnotFlowNode = Node<VeriKnotNodeData, 'veriknot'>;
 
-function statusVisual(status?: RunStatus, isRunning?: boolean) {
-  if (isRunning) {
-    return {
-      label: 'RUNNING',
-      color: 'var(--vk-pending)',
-      bg: 'var(--vk-pending-bg)',
-      border: 'var(--vk-pending-border)',
-      Icon: Clock,
-    };
-  }
-  switch (status) {
-    case 'PASSED':
-      return {
-        label: 'PASS',
-        color: 'var(--vk-pass)',
-        bg: 'var(--vk-pass-bg)',
-        border: 'var(--vk-pass-border)',
-        Icon: CheckCircle2,
-      };
-    case 'FAILED':
-    case 'ERROR':
-      return {
-        label: status === 'ERROR' ? 'ERR' : 'FAIL',
-        color: 'var(--vk-fail)',
-        bg: 'var(--vk-fail-bg)',
-        border: 'var(--vk-fail-border)',
-        Icon: XCircle,
-      };
-    case 'SKIPPED':
-      return {
-        label: 'SKIP',
-        color: 'var(--vk-skipped)',
-        bg: 'var(--vk-skipped-bg)',
-        border: 'var(--vk-skipped-border)',
-        Icon: MinusCircle,
-      };
-    default:
-      return null;
-  }
-}
-
 export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
-  const { spec, runStatus, durationMs, isRunning } = data;
-  const status = statusVisual(runStatus, isRunning);
+  const [hovered, setHovered] = useState(false);
+  const {
+    spec,
+    runResult,
+    isRunning,
+    connectedPorts,
+    readOnly,
+    onAddFromPort,
+    onDuplicateNode,
+    onDeleteNode,
+    onToggleDisableNode,
+    onExpandNode,
+  } = data;
 
-  const roleColor =
-    spec.type === 'arrange'
-      ? 'var(--vk-role-arrange)'
-      : spec.type === 'assert'
-      ? 'var(--vk-role-assert)'
-      : 'var(--vk-role-act)';
+  const meta = getNodeMeta(spec);
+  const Icon = meta.Icon;
+  const disabled = Boolean(spec.config?.disabled);
+  const status = runResult?.status;
 
-  const TypeIcon =
-    spec.type === 'arrange'
-      ? SlidersHorizontal
-      : spec.type === 'assert'
-      ? ShieldCheck
-      : Globe;
+  const assertionsCount = spec.assertions?.length ?? 0;
+  const passedAssertions = runResult
+    ? runResult.assertions.filter((a) => a.passed).length
+    : 0;
+  const totalRunAssertions = runResult?.assertions.length ?? 0;
+
+  const showFooter = assertionsCount > 0 || (runResult !== undefined && totalRunAssertions > 0) || runResult !== undefined;
 
   const method = String(spec.config?.method ?? 'GET');
   const url = String(spec.config?.url ?? '');
@@ -84,179 +65,356 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     spec.config?.vars && typeof spec.config.vars === 'object'
       ? Object.keys(spec.config.vars as Record<string, unknown>).length
       : 0;
-  const assertionsCount = spec.assertions?.length ?? 0;
+
+  const borderColor = selected
+    ? 'var(--accent)'
+    : isRunning
+    ? 'var(--accent)'
+    : status === 'PASSED'
+    ? 'var(--pass)'
+    : status === 'FAILED' || status === 'ERROR'
+    ? 'var(--fail)'
+    : 'var(--border)';
+
+  const ringShadow = selected
+    ? '0 0 0 2px var(--accent-soft)'
+    : status === 'PASSED'
+    ? '0 0 0 2px var(--pass-soft)'
+    : status === 'FAILED' || status === 'ERROR'
+    ? '0 0 0 2px var(--fail-soft)'
+    : hovered
+    ? 'var(--shadow-node-hover)'
+    : 'var(--shadow-node)';
 
   return (
     <div
-      className="relative w-64 border text-left transition-colors"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className="relative select-none"
       style={{
-        background: 'var(--vk-bg-panel)',
-        borderColor: selected
-          ? 'var(--vk-accent)'
-          : status
-          ? status.border
-          : 'var(--vk-border-strong)',
-        borderRadius: 'var(--vk-radius-md)',
-        boxShadow: selected ? '0 0 0 1px var(--vk-accent)' : 'none',
+        width: 264,
+        minHeight: 96,
+        opacity: disabled ? 0.55 : 1,
+        transition: 'box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out)',
       }}
     >
-      {/* Left Input Handle */}
+      {/* Floating Hover / Select Toolbar */}
+      {!readOnly && (hovered || selected) && (
+        <div
+          className="nodrag nopan absolute -top-9 right-0 flex items-center gap-0.5 border px-1 py-0.5"
+          style={{
+            zIndex: 'var(--z-toolbar)',
+            background: 'var(--surface-1)',
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-control)',
+            boxShadow: 'var(--shadow-node)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleDisableNode?.(spec.id);
+            }}
+            aria-label={disabled ? `Enable ${spec.id}` : `Disable ${spec.id}`}
+            title={disabled ? 'Enable step' : 'Disable step'}
+            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            style={{ color: disabled ? 'var(--pending)' : 'var(--text-muted)' }}
+          >
+            <Power className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDuplicateNode?.(spec.id);
+            }}
+            aria-label={`Duplicate ${spec.id}`}
+            title="Duplicate (Ctrl/Cmd+D)"
+            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onExpandNode?.(spec.id);
+            }}
+            aria-label={`Expand ${spec.id}`}
+            title="Open detailed view"
+            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeleteNode?.(spec.id);
+            }}
+            aria-label={`Delete ${spec.id}`}
+            title="Delete (Del)"
+            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            style={{ color: 'var(--fail)' }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Card Surface */}
+      <div
+        className="relative flex min-h-[96px] flex-col justify-between border px-3 py-3"
+        style={{
+          background: 'var(--surface-1)',
+          borderColor,
+          borderWidth: selected || status ? 1.5 : 1,
+          borderRadius: 'var(--radius-node)',
+          boxShadow: ringShadow,
+        }}
+      >
+        {/* Top-Right Status Badge (hidden when idle) */}
+        {(isRunning || status) && (
+          <div
+            aria-label={isRunning ? 'Running' : status}
+            title={isRunning ? 'Running' : status}
+            className="absolute -right-2 -top-2 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2"
+            style={{
+              borderColor: 'var(--surface-1)',
+              background: isRunning
+                ? 'var(--accent)'
+                : status === 'PASSED'
+                ? 'var(--pass)'
+                : status === 'FAILED' || status === 'ERROR'
+                ? 'var(--fail)'
+                : 'var(--text-faint)',
+              color: '#FFFFFF',
+            }}
+          >
+            {isRunning ? (
+              <Loader2 className="vk-spin h-2.5 w-2.5" />
+            ) : status === 'PASSED' ? (
+              <Check className="h-2.5 w-2.5" strokeWidth={3} />
+            ) : status === 'FAILED' || status === 'ERROR' ? (
+              <X className="h-2.5 w-2.5" strokeWidth={3} />
+            ) : (
+              <Minus className="h-2.5 w-2.5" strokeWidth={3} />
+            )}
+          </div>
+        )}
+
+        {/* Top Row: 36px Icon Tile + Title & Subtitle */}
+        <div className="flex items-start gap-2.5">
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center"
+            style={{
+              background: meta.usesAccentTile ? 'var(--accent-soft)' : 'var(--surface-2)',
+              color: meta.usesAccentTile ? 'var(--accent)' : 'var(--text-muted)',
+              borderRadius: 8,
+            }}
+          >
+            <Icon className="h-5 w-5" />
+          </div>
+
+          <div className="min-w-0 flex-1 pt-0.5">
+            <div
+              className="truncate text-[14px] font-semibold leading-tight"
+              style={{ color: 'var(--text)' }}
+              title={spec.name || spec.id}
+            >
+              {spec.name || spec.id}
+            </div>
+
+            {spec.type === 'http_act' ? (
+              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
+                <span
+                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius-chip)',
+                  }}
+                >
+                  {method}
+                </span>
+                <span
+                  className="truncate font-mono text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                  title={url}
+                >
+                  {url || 'No URL configured'}
+                </span>
+              </div>
+            ) : spec.type === 'arrange' ? (
+              <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                {varsCount === 1 ? '1 variable' : `${varsCount} variables`}
+              </div>
+            ) : (
+              <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                {assertionsCount === 1 ? '1 assertion' : `${assertionsCount} assertions`}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Optional Footer Chip (only when meaningful content exists) */}
+        {showFooter && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5">
+            {runResult && totalRunAssertions > 0 ? (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                style={{
+                  background:
+                    passedAssertions === totalRunAssertions ? 'var(--pass-soft)' : 'var(--fail-soft)',
+                  color:
+                    passedAssertions === totalRunAssertions
+                      ? 'var(--pass-strong)'
+                      : 'var(--fail-strong)',
+                  borderRadius: 'var(--radius-chip)',
+                }}
+              >
+                <ShieldCheck className="h-3 w-3" />
+                {passedAssertions}/{totalRunAssertions} passed
+              </span>
+            ) : assertionsCount > 0 ? (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                style={{
+                  background: 'var(--surface-2)',
+                  color: 'var(--text-muted)',
+                  borderRadius: 'var(--radius-chip)',
+                }}
+              >
+                <ShieldCheck className="h-3 w-3" />
+                {assertionsCount === 1 ? '1 assertion' : `${assertionsCount} assertions`}
+              </span>
+            ) : (
+              <span />
+            )}
+
+            {runResult && (
+              <span
+                className="font-mono text-[11px] tabular-nums"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {runResult.duration_ms} ms
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Input Handle (Left, aligned upper-middle) */}
       <Handle
         type="target"
         position={Position.Left}
-        aria-label={`Input for ${spec.id}`}
+        aria-label={`Input for ${spec.name || spec.id}`}
         style={{
-          width: 9,
-          height: 9,
-          background: 'var(--vk-bg-elevated)',
-          border: '1.5px solid var(--vk-border-strong)',
-          borderRadius: 2,
-        }}
-      />
-
-      {/* Header */}
-      <div
-        className="flex items-center justify-between border-b px-2.5 py-1.5"
-        style={{
-          borderColor: 'var(--vk-border)',
-          background: 'var(--vk-bg-elevated)',
-          borderTopLeftRadius: 'var(--vk-radius-md)',
-          borderTopRightRadius: 'var(--vk-radius-md)',
+          top: INPUT_PORT_TOP_PX,
+          left: -10,
+          width: 20,
+          height: 20,
+          background: 'transparent',
+          border: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
         }}
       >
-        <div className="flex items-center gap-1.5">
-          <TypeIcon className="h-3.5 w-3.5 shrink-0" style={{ color: roleColor }} />
-          <span
-            className="font-mono text-[10px] font-semibold uppercase tracking-wide"
-            style={{ color: roleColor }}
-          >
-            {spec.aaa_role ?? spec.type}
-          </span>
-        </div>
+        <span
+          style={{
+            width: 10,
+            height: 10,
+            borderRadius: '9999px',
+            background: 'var(--surface-2)',
+            border: '2px solid var(--surface-1)',
+            boxShadow: '0 0 0 1px var(--border-strong)',
+            pointerEvents: 'none',
+          }}
+        />
+      </Handle>
 
-        {status ? (
-          <span
-            className="inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-            style={{
-              color: status.color,
-              background: status.bg,
-              borderColor: status.border,
-              borderRadius: 'var(--vk-radius-sm)',
-            }}
-          >
-            <status.Icon className="h-2.5 w-2.5" />
-            {status.label}
-          </span>
-        ) : (
-          <span
-            className="font-mono text-[10px]"
-            style={{ color: 'var(--vk-text-muted)' }}
-          >
-            IDLE
-          </span>
-        )}
-      </div>
+      {/* Output Handles (Right, fixed shared offsets: 28, 48, 68) */}
+      {OUTPUT_PORTS.map((port) => {
+        const isConnected = connectedPorts.includes(port.id);
+        const showLabel = isConnected || hovered || selected;
 
-      {/* Body */}
-      <div className="space-y-1 px-2.5 py-2">
-        <div
-          className="truncate text-xs font-semibold"
-          style={{ color: 'var(--vk-text-primary)' }}
-        >
-          {spec.name || spec.id}
-        </div>
-        {spec.type === 'http_act' ? (
-          <div
-            className="flex items-center gap-1.5 truncate font-mono text-[11px]"
-            style={{ color: 'var(--vk-text-secondary)' }}
-          >
-            <span
-              className="shrink-0 px-1 py-0.5 text-[10px] font-semibold"
+        return (
+          <div key={port.id}>
+            <Handle
+              type="source"
+              id={port.id}
+              position={Position.Right}
+              aria-label={`${port.label} output port for ${spec.name || spec.id}`}
               style={{
-                background: 'var(--vk-accent-subtle)',
-                color: 'var(--vk-accent)',
-                borderRadius: 'var(--vk-radius-sm)',
+                top: port.topPx,
+                right: -10,
+                width: 20,
+                height: 20,
+                background: 'transparent',
+                border: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              {method}
-            </span>
-            <span className="truncate">{url || '—'}</span>
-          </div>
-        ) : spec.type === 'arrange' ? (
-          <div className="font-mono text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-            {varsCount} variable{varsCount === 1 ? '' : 's'} arranged
-          </div>
-        ) : (
-          <div className="font-mono text-[11px]" style={{ color: 'var(--vk-text-secondary)' }}>
-            target: {String(spec.config?.target_node ?? 'upstream')}
-          </div>
-        )}
-      </div>
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: '9999px',
+                  background: isConnected ? port.colorVar : 'var(--surface-1)',
+                  border: isConnected
+                    ? '2px solid var(--surface-1)'
+                    : `2px solid ${port.colorVar}`,
+                  boxShadow: isConnected ? `0 0 0 1px ${port.colorVar}` : 'none',
+                  pointerEvents: 'none',
+                }}
+              />
+            </Handle>
 
-      {/* Footer */}
-      <div
-        className="flex items-center justify-between border-t px-2.5 py-1.5 font-mono text-[10px] tabular-nums"
-        style={{ borderColor: 'var(--vk-border)', color: 'var(--vk-text-muted)' }}
-      >
-        <span>
-          {assertionsCount} assert{assertionsCount === 1 ? '' : 's'}
-        </span>
-        <span>{typeof durationMs === 'number' ? `${durationMs} ms` : '—'}</span>
-      </div>
-
-      {/* Distinct Output Ports: pass (circle), fail (diamond), always (square) */}
-      <div
-        className="flex items-center justify-end gap-3 border-t px-2.5 py-1 font-mono text-[9px]"
-        style={{ borderColor: 'var(--vk-border)', color: 'var(--vk-text-muted)' }}
-      >
-        <span>pass</span>
-        <span>fail</span>
-        <span>always</span>
-      </div>
-
-      <Handle
-        type="source"
-        id="pass"
-        position={Position.Right}
-        aria-label={`Pass port for ${spec.id}`}
-        style={{
-          top: '36%',
-          width: 9,
-          height: 9,
-          background: 'var(--vk-pass)',
-          border: '1.5px solid var(--vk-bg-panel)',
-          borderRadius: '9999px',
-        }}
-      />
-      <Handle
-        type="source"
-        id="fail"
-        position={Position.Right}
-        aria-label={`Fail port for ${spec.id}`}
-        style={{
-          top: '58%',
-          width: 9,
-          height: 9,
-          background: 'var(--vk-fail)',
-          border: '1.5px solid var(--vk-bg-panel)',
-          borderRadius: 1,
-          transform: 'translate(50%, -50%) rotate(45deg)',
-        }}
-      />
-      <Handle
-        type="source"
-        id="always"
-        position={Position.Right}
-        aria-label={`Always port for ${spec.id}`}
-        style={{
-          top: '80%',
-          width: 9,
-          height: 9,
-          background: 'var(--vk-pending)',
-          border: '1.5px solid var(--vk-bg-panel)',
-          borderRadius: 2,
-        }}
-      />
+            {showLabel && (
+              <div
+                className="nodrag nopan pointer-events-auto absolute flex items-center gap-1"
+                style={{
+                  top: port.topPx,
+                  left: 'calc(100% + 10px)',
+                  transform: 'translateY(-50%)',
+                }}
+              >
+                {!readOnly && !isConnected && hovered && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAddFromPort?.(spec.id, port.id);
+                    }}
+                    aria-label={`Add step connected to ${port.label} port`}
+                    title={`Add step on ${port.label}`}
+                    className="inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors"
+                    style={{
+                      background: 'var(--surface-1)',
+                      borderColor: port.colorVar,
+                      color: port.colorVar,
+                    }}
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                  </button>
+                )}
+                <span
+                  className="select-none text-[11px] font-medium leading-none"
+                  style={{ color: port.colorVar }}
+                >
+                  {port.label}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

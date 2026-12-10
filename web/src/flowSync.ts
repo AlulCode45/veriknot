@@ -1,7 +1,20 @@
 import yaml from 'js-yaml';
-import type { Edge } from '@xyflow/react';
+import type { OutputPortId } from './components/canvas/portConstants';
+import type { VeriKnotFlowEdge } from './components/canvas/VeriKnotEdge';
 import type { VeriKnotFlowNode } from './components/canvas/VeriKnotNode';
-import type { EdgeSpec, FlowSpec, NodeSpec, RunStatus } from './types';
+import type { EdgeSpec, FlowRunResult, FlowSpec, NodeSpec } from './types';
+
+export interface GraphCallbacks {
+  readOnly?: boolean;
+  running?: boolean;
+  onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
+  onDuplicateNode?: (nodeId: string) => void;
+  onDeleteNode?: (nodeId: string) => void;
+  onToggleDisableNode?: (nodeId: string) => void;
+  onExpandNode?: (nodeId: string) => void;
+  onInsertBetween?: (edgeId: string, source: string, target: string, port: string) => void;
+  onDeleteEdge?: (edgeId: string) => void;
+}
 
 export function parseFlowYaml(raw: string): FlowSpec {
   const parsed = yaml.load(raw) as FlowSpec;
@@ -21,41 +34,53 @@ export function dumpFlowYaml(spec: FlowSpec): string {
 
 export function flowSpecToGraph(
   spec: FlowSpec,
-  statusByNode?: Record<string, { status: RunStatus; durationMs: number }>,
-  runningNodeId?: string | null
-): { nodes: VeriKnotFlowNode[]; edges: Edge[] } {
-  const nodes: VeriKnotFlowNode[] = spec.nodes.map((n, idx) => {
-    const info = statusByNode?.[n.id];
-    return {
-      id: n.id,
-      type: 'veriknot',
-      position: n.position ?? { x: 80 + idx * 310, y: 140 },
-      data: {
-        spec: n,
-        runStatus: info?.status,
-        durationMs: info?.durationMs,
-        isRunning: runningNodeId === n.id,
-      },
-    };
-  });
+  runResult?: FlowRunResult | null,
+  callbacks: GraphCallbacks = {}
+): { nodes: VeriKnotFlowNode[]; edges: VeriKnotFlowEdge[] } {
+  const resultMap = new Map(
+    (runResult?.nodes ?? []).map((n) => [n.node_id, n])
+  );
 
-  const edges: Edge[] = spec.edges.map((e, i) => {
+  const connectedByNode = new Map<string, string[]>();
+  for (const e of spec.edges) {
+    const list = connectedByNode.get(e.from) ?? [];
+    list.push(e.source_port || 'pass');
+    connectedByNode.set(e.from, list);
+  }
+
+  const nodes: VeriKnotFlowNode[] = spec.nodes.map((n, idx) => ({
+    id: n.id,
+    type: 'veriknot',
+    position: n.position ?? { x: 80 + idx * 384, y: 192 },
+    data: {
+      spec: n,
+      runResult: resultMap.get(n.id),
+      isRunning: Boolean(callbacks.running),
+      connectedPorts: connectedByNode.get(n.id) ?? [],
+      readOnly: callbacks.readOnly,
+      onAddFromPort: callbacks.onAddFromPort,
+      onDuplicateNode: callbacks.onDuplicateNode,
+      onDeleteNode: callbacks.onDeleteNode,
+      onToggleDisableNode: callbacks.onToggleDisableNode,
+      onExpandNode: callbacks.onExpandNode,
+    },
+  }));
+
+  const edges: VeriKnotFlowEdge[] = spec.edges.map((e, i) => {
     const port = e.source_port || 'pass';
-    const stroke =
-      port === 'fail'
-        ? 'var(--vk-fail)'
-        : port === 'always'
-        ? 'var(--vk-pending)'
-        : 'var(--vk-pass)';
     return {
       id: e.id || `edge-${e.from}-${e.to}-${port}-${i}`,
+      type: 'veriknot',
       source: e.from,
       sourceHandle: port,
       target: e.to,
-      label: port,
-      animated: port === 'pass',
-      style: { stroke, strokeWidth: 1.75 },
-      data: { source_port: port },
+      data: {
+        source_port: port,
+        isRunning: Boolean(callbacks.running),
+        readOnly: callbacks.readOnly,
+        onInsertBetween: callbacks.onInsertBetween,
+        onDeleteEdge: callbacks.onDeleteEdge,
+      },
     };
   });
 
@@ -65,7 +90,7 @@ export function flowSpecToGraph(
 export function graphToFlowSpec(
   baseSpec: FlowSpec,
   nodes: VeriKnotFlowNode[],
-  edges: Edge[]
+  edges: VeriKnotFlowEdge[]
 ): FlowSpec {
   const updatedNodes: NodeSpec[] = nodes.map((n) => ({
     ...n.data.spec,
@@ -78,12 +103,7 @@ export function graphToFlowSpec(
 
   const updatedEdges: EdgeSpec[] = edges.map((e) => ({
     from: e.source,
-    source_port: String(
-      e.sourceHandle ??
-        (e.data as { source_port?: string } | undefined)?.source_port ??
-        e.label ??
-        'pass'
-    ),
+    source_port: String(e.sourceHandle ?? e.data?.source_port ?? 'pass'),
     to: e.target,
   }));
 

@@ -1,148 +1,150 @@
 :root,
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  /* Surfaces */
-  --vk-bg-canvas: #0b0e11;
-  --vk-bg-panel: #11151b;
-  --vk-bg-elevated: #171c24;
-  --vk-bg-hover: #1d2430;
-  --vk-bg-input: #0e1217;
-
-  /* Borders */
-  --vk-border: #252e3c;
-  --vk-border-strong: #364357;
-
-  /* Text */
-  --vk-text-primary: #e6edf3;
-  --vk-text-secondary: #9ba6b4;
-  --vk-text-muted: #768394;
-
-  /* Brand Accent (Signal Teal) */
-  --vk-accent: #2dd4bf;
-  --vk-accent-fg: #042f2e;
-  --vk-accent-subtle: rgba(45, 212, 191, 0.12);
-
-  /* Semantic Status (always paired with icon/shape + text) */
-  --vk-pass: #22c55e;
-  --vk-pass-bg: rgba(34, 197, 94, 0.12);
-  --vk-pass-border: rgba(34, 197, 94, 0.42);
-
-  --vk-fail: #f87171;
-  --vk-fail-bg: rgba(248, 113, 113, 0.13);
-  --vk-fail-border: rgba(248, 113, 113, 0.45);
-
-  --vk-pending: #fbbf24;
-  --vk-pending-bg: rgba(251, 191, 36, 0.13);
-  --vk-pending-border: rgba(251, 191, 36, 0.45);
-
-  --vk-recovery: #38bdf8;
-  --vk-recovery-bg: rgba(56, 189, 248, 0.12);
-  --vk-recovery-border: rgba(56, 189, 248, 0.42);
-
-  --vk-skipped: #94a3b8;
-  --vk-skipped-bg: rgba(148, 163, 184, 0.1);
-  --vk-skipped-border: rgba(148, 163, 184, 0.35);
-
-  /* AAA Role Accents */
-  --vk-role-arrange: #818cf8;
-  --vk-role-act: #38bdf8;
-  --vk-role-assert: #2dd4bf;
-
-  /* Diff Colors */
-  --vk-diff-del-bg: rgba(248, 113, 113, 0.14);
-  --vk-diff-del-char: rgba(248, 113, 113, 0.34);
-  --vk-diff-add-bg: rgba(34, 197, 94, 0.14);
-  --vk-diff-add-char: rgba(34, 197, 94, 0.34);
-
-  /* Grid */
-  --vk-grid-dot: #1f2733;
-
-  /* Shadows (minimal, functional) */
-  --vk-shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-
 [data-theme="light"] {
   color-scheme: light;
 
   /* Surfaces */
-  --vk-bg-canvas: #f6f7f4;
-  --vk-bg-panel: #ffffff;
-  --vk-bg-elevated: #efefe9;
-  --vk-bg-hover: #e6e7e0;
-  --vk-bg-input: #fafaf7;
+  --bg-canvas: #f6f7f9;
+  --grid-dot: #d5d9e0;
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-hover: #eaedf2;
 
   /* Borders */
-  --vk-border: #d6d9d2;
-  --vk-border-strong: #b4bac0;
+  --border: #e2e5ea;
+  --border-strong: #cbd0d8;
 
-  /* Text */
-  --vk-text-primary: #14191f;
-  --vk-text-secondary: #434c56;
-  --vk-text-muted: #5e6873;
+  /* Typography colors */
+  --text: #1b1f27;
+  --text-muted: #5b6472;
+  --text-faint: #8a93a1;
 
-  /* Brand Accent (Signal Teal) */
-  --vk-accent: #0d9488;
-  --vk-accent-fg: #ffffff;
-  --vk-accent-subtle: rgba(13, 148, 136, 0.1);
+  /* Single Brand Accent */
+  --accent: #2f6fed;
+  --accent-hover: #255cd0;
+  --accent-soft: #e8f0fe;
+  --accent-fg: #ffffff;
+
+  /* Semantic Status (always paired with icon + label) */
+  --pass: #1f9d55;
+  --pass-strong: #157a3e;
+  --pass-soft: #e6f6ec;
+
+  --fail: #d6393b;
+  --fail-strong: #b42325;
+  --fail-soft: #fdecec;
+
+  --pending: #c77700;
+  --pending-strong: #8f5600;
+  --pending-soft: #fff3dc;
+
+  --recovery: #0e9aa7;
+  --recovery-strong: #0b7782;
+  --recovery-soft: #e0f5f7;
+
+  /* Diff highlights */
+  --diff-del-bg: rgba(214, 57, 59, 0.09);
+  --diff-del-char: rgba(214, 57, 59, 0.24);
+  --diff-add-bg: rgba(31, 157, 85, 0.09);
+  --diff-add-char: rgba(31, 157, 85, 0.24);
+
+  /* Elevation shadows (floating elements only) */
+  --shadow-node: 0 1px 2px rgba(27, 31, 39, 0.05), 0 4px 12px rgba(27, 31, 39, 0.04);
+  --shadow-node-hover: 0 2px 6px rgba(27, 31, 39, 0.08), 0 8px 18px rgba(27, 31, 39, 0.06);
+  --shadow-float: 0 6px 20px rgba(27, 31, 39, 0.12), 0 1px 3px rgba(27, 31, 39, 0.06);
+  --backdrop: rgba(27, 31, 39, 0.36);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #14161a;
+  --grid-dot: #262b35;
+  --surface-1: #1b1e24;
+  --surface-2: #232730;
+  --surface-hover: #2a2f3a;
+
+  /* Borders */
+  --border: #2c313b;
+  --border-strong: #3a404c;
+
+  /* Typography colors */
+  --text: #e7e9ed;
+  --text-muted: #a0a8b5;
+  --text-faint: #707989;
+
+  /* Single Brand Accent */
+  --accent: #5b8def;
+  --accent-hover: #4b7ee3;
+  --accent-soft: rgba(91, 141, 239, 0.16);
+  --accent-fg: #ffffff;
 
   /* Semantic Status */
-  --vk-pass: #15803d;
-  --vk-pass-bg: rgba(21, 128, 61, 0.1);
-  --vk-pass-border: rgba(21, 128, 61, 0.38);
+  --pass: #3dba6f;
+  --pass-strong: #58d088;
+  --pass-soft: rgba(61, 186, 111, 0.15);
 
-  --vk-fail: #dc2626;
-  --vk-fail-bg: rgba(220, 38, 38, 0.09);
-  --vk-fail-border: rgba(220, 38, 38, 0.38);
+  --fail: #f0605f;
+  --fail-strong: #f68483;
+  --fail-soft: rgba(240, 96, 95, 0.15);
 
-  --vk-pending: #b45309;
-  --vk-pending-bg: rgba(180, 83, 9, 0.1);
-  --vk-pending-border: rgba(180, 83, 9, 0.38);
+  --pending: #e5a23a;
+  --pending-strong: #f0b95e;
+  --pending-soft: rgba(229, 162, 58, 0.15);
 
-  --vk-recovery: #0369a1;
-  --vk-recovery-bg: rgba(3, 105, 161, 0.1);
-  --vk-recovery-border: rgba(3, 105, 161, 0.35);
+  --recovery: #3cc0cc;
+  --recovery-strong: #62d2dc;
+  --recovery-soft: rgba(60, 192, 204, 0.15);
 
-  --vk-skipped: #475569;
-  --vk-skipped-bg: rgba(71, 85, 105, 0.09);
-  --vk-skipped-border: rgba(71, 85, 105, 0.32);
+  /* Diff highlights */
+  --diff-del-bg: rgba(240, 96, 95, 0.14);
+  --diff-del-char: rgba(240, 96, 95, 0.32);
+  --diff-add-bg: rgba(61, 186, 111, 0.14);
+  --diff-add-char: rgba(61, 186, 111, 0.32);
 
-  /* AAA Role Accents */
-  --vk-role-arrange: #4f46e5;
-  --vk-role-act: #0284c7;
-  --vk-role-assert: #0d9488;
-
-  /* Diff Colors */
-  --vk-diff-del-bg: rgba(220, 38, 38, 0.1);
-  --vk-diff-del-char: rgba(220, 38, 38, 0.25);
-  --vk-diff-add-bg: rgba(21, 128, 61, 0.1);
-  --vk-diff-add-char: rgba(21, 128, 61, 0.25);
-
-  /* Grid */
-  --vk-grid-dot: #d6d9d2;
-
-  /* Shadows */
-  --vk-shadow-popover: 0 8px 24px rgba(20, 25, 31, 0.12);
+  /* Elevation shadows */
+  --shadow-node: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.22);
+  --shadow-node-hover: 0 3px 8px rgba(0, 0, 0, 0.4), 0 10px 22px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --backdrop: rgba(0, 0, 0, 0.58);
 }
 
 :root {
-  /* Typography */
-  --vk-font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --vk-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Fonts */
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
 
-  /* Spacing scale (4/8px) */
-  --vk-sp-1: 4px;
-  --vk-sp-2: 8px;
-  --vk-sp-3: 12px;
-  --vk-sp-4: 16px;
-  --vk-sp-6: 24px;
+  /* Spacing scale (4px) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
 
-  /* Radius */
-  --vk-radius-sm: 4px;
-  --vk-radius-md: 6px;
+  /* Radii */
+  --radius-chip: 5px;
+  --radius-control: 6px;
+  --radius-node: 10px;
+  --radius-panel: 12px;
+
+  /* Dimensions */
+  --header-h: 52px;
+  --sidebar-w: 240px;
+  --sidebar-rail-w: 56px;
+  --control-h-sm: 32px;
+  --control-h: 36px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
 
   /* Z-index layers */
-  --vk-z-canvas-controls: 10;
-  --vk-z-header: 20;
-  --vk-z-palette: 50;
+  --z-controls: 15;
+  --z-toolbar: 20;
+  --z-header: 30;
+  --z-popover: 40;
+  --z-modal: 50;
+  --z-toast: 60;
 }
