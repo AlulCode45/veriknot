@@ -186,6 +186,15 @@ export type RunEvent =
       result: FlowRunResult;
     };
 
+export interface FlowTemplate {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  tags: string[];
+  dsl_yaml: string;
+}
+
 export interface StoredAlertRule {
   id: string;
   flow_id: string;

@@ -4,6 +4,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 - **External Test Tool Adapters (Langkah 8 / Phase 3):**
   - `veriknot-runners`: `AdapterActRunner` (`type: adapter_act`) mendukung **Pytest**, **Jest**, **Vitest**, **Pest**, **Go test**, dan **JUnit XML** generik dengan parser `quick-xml` / JSON / NDJSON yang mengonversi setiap test case ke `AssertionOutcome`, serta proteksi `--disable-cli-runner` dan redaksi secret.
@@ -13,6 +15,10 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-runners`: `GraphqlActRunner` (`type: graphql_act`, query/operationName/variables, deteksi `errors` array otomatis dengan `fail_on_graphql_errors`) dan `WsActRunner` (`type: ws_act`, handshake headers, `send_messages`, `expect_messages`, `tokio-tungstenite` + `rustls-tls-webpki-roots`).
   - `web/`: Dukungan node **GraphQL Request** dan **WebSocket** di `NodePicker`, `VeriKnotNode`, dan `NodeInspector`.
   - Contoh baru `examples/graphql-ws.veriknot.yaml`.
+- **Flow Templates Gallery & Release (`v0.3.0` / Langkah 10):**
+  - `veriknot-core`: Registry `builtin_templates()` & `find_template()` di `templates.rs` dengan 5 template terkurasi (`http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`), termasuk contoh baru `examples/auth-chain.veriknot.yaml`.
+  - `veriknot-server` & `veriknot-cli`: Endpoint `GET /api/v1/templates` serta dukungan `veriknot init --list` untuk seluruh template.
+  - `web/`: `TemplateGalleryModal` dengan pencarian & filter kategori, akses dari `FlowSidebar` dan empty state Canvas.
 
 ## [0.2.0] - 2026-12-11
 

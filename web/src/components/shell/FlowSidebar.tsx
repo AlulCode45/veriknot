@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
+  LayoutTemplate,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,6 +26,7 @@ interface FlowSidebarProps {
   onToggleTheme: () => void;
   onSelectFlow: (flow: StoredFlow) => void;
   onNewFlow: () => void;
+  onOpenTemplates: () => void;
   onQuickRunFlow: (flowId: string) => void;
 }
 
@@ -39,6 +41,7 @@ export function FlowSidebar({
   onToggleTheme,
   onSelectFlow,
   onNewFlow,
+  onOpenTemplates,
   onQuickRunFlow,
 }: FlowSidebarProps) {
   const [query, setQuery] = useState('');
@@ -101,6 +104,21 @@ export function FlowSidebar({
           >
             <Plus className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            onClick={onOpenTemplates}
+            aria-label="Browse templates"
+            title="Templates"
+            className="inline-flex h-8 w-8 items-center justify-center border"
+            style={{
+              borderColor: 'var(--border)',
+              background: 'var(--surface-2)',
+              color: 'var(--text-muted)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          >
+            <LayoutTemplate className="h-4 w-4" />
+          </button>
         </div>
 
         <button
@@ -150,6 +168,21 @@ export function FlowSidebar({
             >
               <Plus className="h-3.5 w-3.5" />
               New flow
+            </button>
+            <button
+              type="button"
+              onClick={onOpenTemplates}
+              aria-label="Browse templates"
+              title="Flow templates"
+              className="inline-flex h-7 w-7 items-center justify-center border"
+              style={{
+                borderColor: 'var(--border)',
+                background: 'var(--surface-2)',
+                color: 'var(--text-muted)',
+                borderRadius: 'var(--radius-control)',
+              }}
+            >
+              <LayoutTemplate className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
@@ -277,7 +310,7 @@ export function FlowSidebar({
         className="flex items-center justify-between border-t px-3 py-2 text-[12px]"
         style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
       >
-        <span className="font-mono text-[11px] tabular-nums">v0.2.0</span>
+        <span className="font-mono text-[11px] tabular-nums">v0.3.0</span>
         <button
           type="button"
           onClick={onToggleTheme}

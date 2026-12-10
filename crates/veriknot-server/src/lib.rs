@@ -114,6 +114,10 @@ async fn health() -> Json<Value> {
     }))
 }
 
+async fn list_templates() -> Json<Value> {
+    Json(serde_json::to_value(veriknot_core::builtin_templates()).unwrap())
+}
+
 async fn list_flows(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let flows = state.storage.list_flows().await.map_err(internal_err)?;
     Ok(Json(serde_json::to_value(flows).unwrap()))
@@ -407,6 +411,7 @@ async fn spa_handler(uri: Uri) -> Response {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/templates", get(list_templates))
         .route("/api/v1/flows", get(list_flows).post(save_flow))
         .route("/api/v1/flows/{id}", get(get_flow).delete(delete_flow))
         .route("/api/v1/flows/{id}/run", post(run_flow))
@@ -588,5 +593,19 @@ edges: []
         assert_eq!(metrics["total_runs"], 2);
         assert_eq!(metrics["passed_runs"], 2);
         assert_eq!(metrics["uptime_pct"], 100.0);
+
+        // Built-in templates endpoint returns all 5 curated templates
+        let templates: Value = client
+            .get(format!("{base}/api/v1/templates"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let arr = templates.as_array().unwrap();
+        assert_eq!(arr.len(), 5);
+        assert!(arr.iter().any(|t| t["id"] == "auth-chain"));
+        assert!(arr.iter().any(|t| t["id"] == "graphql-ws"));
     }
 }

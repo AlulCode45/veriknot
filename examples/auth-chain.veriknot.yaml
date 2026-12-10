@@ -1,0 +1,72 @@
+schema_version: 1
+id: auth-profile-chain
+name: "Auth & Profile REST Chain"
+description: "Multi-step Hybrid AAA flow: login, extract JWT via JSONPath, call /api/me, and verify latency & role."
+schedule:
+  cron: "*/1 * * * *"
+  overlap_policy: skip_if_running
+retry_policy:
+  max_retries: 2
+  backoff_ms: 1000
+
+nodes:
+  - id: arrange_auth
+    type: arrange
+    name: "Setup Auth Vars"
+    aaa_role: arrange
+    position: { x: 80, y: 120 }
+    config:
+      vars:
+        base_url: "https://httpbin.org"
+        demo_token: "veriknot-demo-jwt"
+
+  - id: login
+    type: http_act
+    name: "Login Request"
+    aaa_role: arrange_act
+    position: { x: 380, y: 120 }
+    config:
+      method: POST
+      url: "{{vars.base_url}}/anything/login"
+      headers:
+        Content-Type: "application/json"
+      body_json:
+        email: "dev@veriknot.io"
+        token: "{{vars.demo_token}}"
+      timeout_ms: 15000
+    extract:
+      token:
+        type: jsonpath
+        expr: "$.json.token"
+    assertions:
+      - type: status_code
+        expect: 200
+
+  - id: check_profile
+    type: http_act
+    name: "Verify Profile"
+    aaa_role: act_assert
+    position: { x: 700, y: 120 }
+    config:
+      method: GET
+      url: "{{vars.base_url}}/anything/me"
+      headers:
+        Authorization: "Bearer {{nodes.login.extract.token}}"
+      timeout_ms: 15000
+    assertions:
+      - type: status_code
+        expect: 200
+      - type: latency_ms
+        operator: lt
+        expect: 5000
+      - type: regex
+        target: body
+        pattern: '"Authorization"\s*:\s*"Bearer '
+
+edges:
+  - from: arrange_auth
+    source_port: pass
+    to: login
+  - from: login
+    source_port: pass
+    to: check_profile

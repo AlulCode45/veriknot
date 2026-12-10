@@ -3,12 +3,14 @@ pub mod context;
 pub mod dag;
 pub mod extract;
 pub mod model;
+pub mod templates;
 
 pub use assertions::evaluate_assertion;
 pub use context::{ExecutionContext, Redactor};
 pub use dag::validate_and_sort;
 pub use extract::{extract_values, resolve_jsonpath};
 pub use model::*;
+pub use templates::{builtin_templates, find_template, FlowTemplate};
 
 use regex::Regex;
 

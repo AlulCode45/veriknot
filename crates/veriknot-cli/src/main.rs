@@ -7,14 +7,15 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
-use veriknot_core::{parse_flow_yaml, validate_flow, RunStatus};
+use veriknot_core::{
+    builtin_templates, find_template, parse_flow_yaml, validate_flow, RunStatus,
+};
 use veriknot_runners::FlowExecutor;
 use veriknot_scheduler::Scheduler;
 use veriknot_server::AppState;
 use veriknot_storage::Storage;
 
 const SEED_FLOW_YAML: &str = include_str!("../../../examples/http-health.veriknot.yaml");
-const CLI_TEMPLATE_YAML: &str = include_str!("../../../examples/cli-health.veriknot.yaml");
 
 #[derive(Parser)]
 #[command(
@@ -62,6 +63,9 @@ enum Commands {
         template: String,
         #[arg(long)]
         force: bool,
+        /// List all available built-in flow templates and exit
+        #[arg(long)]
+        list: bool,
     },
 }
 
@@ -181,7 +185,15 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             output,
             template,
             force,
+            list,
         } => {
+            if list {
+                println!("Available built-in templates:");
+                for tpl in builtin_templates() {
+                    println!("  {:<12} [{}] {} — {}", tpl.id, tpl.category, tpl.name, tpl.description);
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             init_flow_file(&output, &template, force)?;
             println!(
                 "Created '{}' from '{}' template.\nNext steps:\n  veriknot validate {}\n  veriknot run {}",
@@ -196,13 +208,14 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
 }
 
 fn init_flow_file(output: &std::path::Path, template: &str, force: bool) -> Result<&'static str> {
-    let content = match template {
-        "http" => SEED_FLOW_YAML,
-        "cli" => CLI_TEMPLATE_YAML,
-        other => {
-            anyhow::bail!("Unknown template '{other}'. Supported templates: http, cli");
-        }
-    };
+    let tpl = find_template(template).ok_or_else(|| {
+        let ids: Vec<&str> = builtin_templates().iter().map(|t| t.id).collect();
+        anyhow::anyhow!(
+            "Unknown template '{template}'. Supported templates: {}",
+            ids.join(", ")
+        )
+    })?;
+    let content = tpl.dsl_yaml;
 
     if output.exists() && !force {
         anyhow::bail!(
@@ -252,8 +265,16 @@ mod tests {
         let parsed_cli = parse_flow_yaml(written_cli).unwrap();
         assert!(!validate_flow(&parsed_cli).unwrap().is_empty());
 
+        // Supports auth-chain, adapter, and graphql-ws templates
+        for id in ["auth-chain", "adapter", "graphql-ws"] {
+            let p = dir.join(format!("{id}.veriknot.yaml"));
+            let content = init_flow_file(&p, id, false).unwrap();
+            let parsed = parse_flow_yaml(content).unwrap();
+            assert!(!validate_flow(&parsed).unwrap().is_empty());
+        }
+
         // Rejects unknown template
-        assert!(init_flow_file(&dir.join("bad.yaml"), "graphql", false).is_err());
+        assert!(init_flow_file(&dir.join("bad.yaml"), "unknown-tpl", false).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

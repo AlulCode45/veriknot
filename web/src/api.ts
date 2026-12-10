@@ -1,6 +1,7 @@
 import type {
   FlowMetrics,
   FlowRunResult,
+  FlowTemplate,
   RunEvent,
   StoredAlertChannel,
   StoredAlertRule,
@@ -92,6 +93,7 @@ export const api = {
     }),
   getMetrics: (flowId: string, hours = 24) =>
     requestJson<FlowMetrics>(`/api/v1/flows/${encodeURIComponent(flowId)}/metrics?hours=${hours}`),
+  listTemplates: () => requestJson<FlowTemplate[]>('/api/v1/templates'),
   streamFlowRun: (
     flowId: string,
     handlers: {

@@ -31,6 +31,7 @@ import { NodeInspector } from './components/inspector/NodeInspector';
 import { RunsView } from './components/runs/RunsView';
 import { SettingsView } from './components/settings/SettingsView';
 import { YamlModal } from './components/settings/YamlModal';
+import { TemplateGalleryModal } from './components/modals/TemplateGalleryModal';
 import { FlowSidebar } from './components/shell/FlowSidebar';
 import { Header, type MainTab, type SaveState } from './components/shell/Header';
 import { ToastStack, type ToastItem } from './components/ui/Toast';
@@ -83,6 +84,7 @@ function StudioInner() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [yamlModalOpen, setYamlModalOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
@@ -893,6 +895,7 @@ function StudioInner() {
             setCanvasRunOverlay(null);
             setActiveTab('editor');
           }}
+          onOpenTemplates={() => setTemplatesOpen(true)}
           onQuickRunFlow={(fid) => void handleRun(fid)}
         />
 
@@ -933,14 +936,23 @@ function StudioInner() {
                       <Plus className="h-4 w-4" /> Add first step
                     </button>
 
-                    <div>
+                    <div className="flex items-center justify-center gap-3 text-[12px]">
                       <button
                         type="button"
                         onClick={() => setYamlModalOpen(true)}
-                        className="text-[12px] font-medium hover:underline"
+                        className="font-medium hover:underline"
                         style={{ color: 'var(--accent)' }}
                       >
                         or paste YAML
+                      </button>
+                      <span style={{ color: 'var(--border-strong)' }}>·</span>
+                      <button
+                        type="button"
+                        onClick={() => setTemplatesOpen(true)}
+                        className="font-medium hover:underline"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        or browse templates
                       </button>
                     </div>
 
@@ -1184,6 +1196,32 @@ function StudioInner() {
         errorText={parseError}
         onChange={applyYamlChange}
         onClose={() => setYamlModalOpen(false)}
+      />
+
+      <TemplateGalleryModal
+        open={templatesOpen}
+        onSelect={(tpl) => {
+          try {
+            const spec = parseFlowYaml(tpl.dsl_yaml);
+            const existingIds = new Set(flows.map((f) => f.id));
+            if (existingIds.has(spec.id)) {
+              spec.id = `${spec.id}-${Math.floor(Date.now() / 1000) % 10000}`;
+            }
+            const nextYaml = dumpFlowYaml(spec);
+            setSelectedFlowId(null);
+            setScheduleActive(Boolean(spec.schedule?.cron));
+            setYamlText(nextYaml);
+            setSavedYamlSnapshot('');
+            setSelectedNodeId(null);
+            setCanvasRunOverlay(null);
+            setActiveTab('editor');
+            setTemplatesOpen(false);
+            pushToast('info', `Template '${tpl.name}' loaded — click Save to persist.`);
+          } catch (err) {
+            pushToast('error', `Template error: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }}
+        onClose={() => setTemplatesOpen(false)}
       />
 
       <NodeDetailModal

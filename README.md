@@ -140,7 +140,7 @@ edges:
 
 - **Phase 1 — MVP (`v0.1.0`):** Native Rust DAG engine, HTTP/REST runner, Hybrid AAA assertions, SQLite WAL, Cron scheduler, Visual Node Editor + Live Run Viewer, Webhook/Discord/Telegram alerts, `veriknot serve` & `veriknot run`.
 - **Phase 2 (`v0.2.0` — Implemented):** Bidirectional YAML ↔ Graph editor, CLI Command Runner node, Rhai & JSON Schema assertions, Encrypted Secrets Vault, Slack & Email alerts, Live SSE run streaming, Uptime/p50/p95 Metrics, multi-stage `Dockerfile`, and GitHub Actions CI.
-- **Phase 3 (`v0.3.0` — In Progress):** External test tool adapters (**Pytest, Jest, Vitest, Pest, Go test, JUnit XML** — implemented), **GraphQL & WebSocket runners** (`graphql_act`, `ws_act` — implemented), Community Flow Templates.
+- **Phase 3 (`v0.3.0` — Implemented):** External test tool adapters (**Pytest, Jest, Vitest, Pest, Go test, JUnit XML**), **GraphQL & WebSocket runners** (`graphql_act`, `ws_act`), and **Flow Templates Gallery** (`GET /api/v1/templates`, `veriknot init --list`, Web Studio gallery).
 - **Phase 4 (`v1.0.0` / `v1.x`):** Headless Browser GUI testing (Playwright/CDP + screenshots), gRPC & DB runners, Multi-tenant/RBAC, Load & Stress Testing mode, Distributed Workers, and Official SDKs.
 
 ---
