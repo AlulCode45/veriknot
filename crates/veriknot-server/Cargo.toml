@@ -7,6 +7,17 @@ license.workspace = true
 [dependencies]
 axum.workspace = true
 tokio.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
+rust-embed.workspace = true
+mime_guess.workspace = true
+tower-http.workspace = true
+veriknot-core = { path = "../veriknot-core" }
+veriknot-storage = { path = "../veriknot-storage" }
+veriknot-scheduler = { path = "../veriknot-scheduler" }
+
+[dev-dependencies]
+reqwest.workspace = true
+veriknot-runners = { path = "../veriknot-runners" }

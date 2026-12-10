@@ -23,3 +23,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-notify`: `WebhookNotifier`, `DiscordNotifier`, `TelegramNotifier`, serta state machine anti-flaky (`evaluate_alert_transition` untuk `Failure` & `Recovery`).
   - `veriknot-scheduler`: Normalisasi Cron 5/6-field, `skip_if_running` overlap guard, concurrency `Semaphore`, dan integrasi persistence + alert dispatch.
   - Dokumentasi baru: `docs/storage-scheduler-alerts.md`.
+- **Web Server, Embedded React Flow Studio & `veriknot serve` (Langkah 4):**
+  - `veriknot-server`: REST API lengkap (`/api/v1/flows`, `/run`, `/runs`, `/alerts/channels`, `/alerts/rules`) + embedded React SPA via `rust-embed`.
+  - `web/`: VeriKnot Studio interaktif dengan `@xyflow/react`, sinkronisasi dua arah **Visual ↔ YAML**, Node Inspector, dan **Expected vs Actual Diff Viewer**.
+  - `veriknot-cli`: `veriknot serve` terhubung ke `Storage` SQLite WAL, background `Scheduler`, dan auto-seed flow contoh saat database kosong.
+  - Dokumentasi baru: `docs/api-reference.md`.

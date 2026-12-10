@@ -51,8 +51,8 @@ veriknot run my-flow.veriknot.yaml --env BASE_URL=https://staging.example.com --
 
 ## 3. `veriknot serve`
 
-Menjalankan server HTTP Axum (saat ini menyediakan `GET /api/v1/health`; endpoint flow, scheduler, dan embedded React UI akan dihubungkan di Langkah 3–4).
+Menjalankan server HTTP Axum, embedded React Flow Studio, dan background Cron scheduler dalam satu binary. Jika database masih kosong, `examples/http-health.veriknot.yaml` otomatis di-seed sebagai contoh awal (dalam kondisi disabled).
 
 ```bash
-veriknot serve --host 127.0.0.1 --port 8080
+veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16
 ```

@@ -16,4 +16,6 @@ serde_json.workspace = true
 tracing-subscriber.workspace = true
 veriknot-core = { path = "../veriknot-core" }
 veriknot-runners = { path = "../veriknot-runners" }
+veriknot-storage = { path = "../veriknot-storage" }
+veriknot-scheduler = { path = "../veriknot-scheduler" }
 veriknot-server = { path = "../veriknot-server" }

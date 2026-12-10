@@ -4,9 +4,16 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 use veriknot_core::{parse_flow_yaml, validate_flow, RunStatus};
 use veriknot_runners::FlowExecutor;
+use veriknot_scheduler::Scheduler;
+use veriknot_server::AppState;
+use veriknot_storage::Storage;
+
+const SEED_FLOW_YAML: &str = include_str!("../../../examples/http-health.veriknot.yaml");
 
 #[derive(Parser)]
 #[command(
@@ -27,6 +34,10 @@ enum Commands {
         host: String,
         #[arg(long, default_value_t = 8080)]
         port: u16,
+        #[arg(long, default_value = "sqlite://veriknot.db")]
+        db: String,
+        #[arg(long, default_value_t = 16)]
+        concurrency: usize,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -62,9 +73,34 @@ async fn main() -> ExitCode {
 
 async fn run_cli(cli: Cli) -> Result<ExitCode> {
     match cli.command {
-        Commands::Serve { host, port } => {
+        Commands::Serve {
+            host,
+            port,
+            db,
+            concurrency,
+        } => {
+            let storage = Arc::new(Storage::connect(&db).await?);
+            if storage.list_flows().await?.is_empty() {
+                if let Ok(seed_spec) = parse_flow_yaml(SEED_FLOW_YAML) {
+                    let _ = storage.upsert_flow(&seed_spec, SEED_FLOW_YAML, false).await;
+                }
+            }
+
+            let executor = Arc::new(FlowExecutor::new());
+            let scheduler = Arc::new(Scheduler::new(storage.clone(), executor, concurrency));
+
+            let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            let sched_handle = {
+                let s = scheduler.clone();
+                tokio::spawn(async move { s.start(shutdown_rx).await })
+            };
+
             let addr: SocketAddr = format!("{host}:{port}").parse()?;
-            veriknot_server::serve(addr).await?;
+            let state = AppState { storage, scheduler };
+            let server_res = veriknot_server::serve(addr, state).await;
+            let _ = shutdown_tx.send(true);
+            let _ = sched_handle.await;
+            server_res?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Validate { file } => {

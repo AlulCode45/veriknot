@@ -1,0 +1,21 @@
+# REST API Reference (`/api/v1`)
+
+Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:8080`) dan sekaligus menyajikan embedded React SPA (`web/dist`) pada rute non-API.
+
+---
+
+## Endpoints
+
+| Method | Path | Deskripsi |
+|---|---|---|
+| `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.1.0"}`). |
+| `GET` | `/api/v1/flows` | Daftar seluruh flow tersimpan (`Vec<StoredFlow>`). |
+| `POST` | `/api/v1/flows` | Simpan/update flow (`{ "dsl_yaml": "...", "enabled": true }`). Memvalidasi YAML & DAG (`400 Bad Request` jika cyclic/invalid). |
+| `GET` | `/api/v1/flows/{id}` | Detail satu flow beserta `dsl_yaml`. |
+| `DELETE` | `/api/v1/flows/{id}` | Hapus flow beserta riwayat run-nya. |
+| `POST` | `/api/v1/flows/{id}/run` | Eksekusi manual via `Scheduler` (`trigger_type = "manual"`); mengembalikan `FlowRunResult` (`409 Conflict` jika sedang berjalan dengan `skip_if_running`). |
+| `GET` | `/api/v1/flows/{id}/runs?limit=20` | Daftar riwayat eksekusi flow (`limit` 1..200). |
+| `GET` | `/api/v1/runs/{run_id}` | Detail lengkap `FlowRunResult` termasuk assertion outcomes (`expected` vs `actual`) dan payload ter-redaksi. |
+| `GET` | `/api/v1/alerts/channels` | Daftar channel alert tersimpan. |
+| `POST` | `/api/v1/alerts/channels` | Simpan/update channel (`id`, `name`, `channel_type`, `config_json`, `enabled`). |
+| `POST` | `/api/v1/alerts/rules` | Simpan/update aturan alert (`id`, `flow_id`, `channel_id`, `consecutive_failures_threshold`, `enabled`). |

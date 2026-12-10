@@ -15,8 +15,8 @@ veriknot/
 │   ├── veriknot-storage/       # SQLite WAL persistence (`sqlx`), flow/run/alert CRUD, retention pruning
 │   ├── veriknot-scheduler/     # Cron 5/6-field ticker, `skip_if_running` overlap guard, alert dispatch
 │   ├── veriknot-notify/        # Trait Notifier (Webhook, Discord, Telegram) & anti-flaky state machine
-│   ├── veriknot-server/        # Axum HTTP server (`GET /api/v1/health`, SSE & SPA embed di Langkah 4)
-│   └── veriknot-cli/           # Binary entry point `veriknot` (`serve`, `run`, `validate`)
+│   ├── veriknot-server/        # Axum REST API (`/api/v1/*`) + embedded React SPA (`rust-embed`)
+│   └── veriknot-cli/           # Binary entry point `veriknot` (`serve`, `run`, `validate`) + seed flow
 ├── web/                        # React 19 + TypeScript + Vite + Tailwind v4 + @xyflow/react
 ├── examples/                   # Contoh file `.veriknot.yaml` siap jalan
 └── docs/                       # Dokumentasi teknis developer
