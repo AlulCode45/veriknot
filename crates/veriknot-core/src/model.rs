@@ -20,6 +20,8 @@ pub enum CoreError {
     CycleDetected(Vec<String>),
     #[error("Invalid regex in node '{node_id}': {error}")]
     InvalidRegex { node_id: String, error: String },
+    #[error("Import error: {0}")]
+    ImportError(String),
 }
 
 /// Role in the Hybrid Arrange-Act-Assert (AAA) pattern.

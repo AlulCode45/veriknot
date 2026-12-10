@@ -19,7 +19,9 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tower_http::cors::CorsLayer;
-use veriknot_core::{parse_flow_yaml, validate_flow, RunEvent};
+use veriknot_core::{
+    import_curl, import_openapi, parse_flow_yaml, validate_flow, RunEvent,
+};
 use veriknot_scheduler::Scheduler;
 use veriknot_storage::Storage;
 
@@ -58,6 +60,12 @@ fn default_limit() -> i64 {
 struct MetricsQuery {
     #[serde(default = "default_hours")]
     hours: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct ImportFlowRequest {
+    format: String,
+    content: String,
 }
 
 fn default_hours() -> i64 {
@@ -116,6 +124,36 @@ async fn health() -> Json<Value> {
 
 async fn list_templates() -> Json<Value> {
     Json(serde_json::to_value(veriknot_core::builtin_templates()).unwrap())
+}
+
+async fn get_public_status(
+    State(state): State<AppState>,
+    Query(q): Query<MetricsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let summary = state
+        .storage
+        .get_public_status(q.hours.clamp(1, 24 * 90), 30)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(summary).unwrap()))
+}
+
+async fn import_flow(Json(req): Json<ImportFlowRequest>) -> Result<Json<Value>, ApiError> {
+    let spec = match req.format.trim().to_ascii_lowercase().as_str() {
+        "curl" => import_curl(&req.content)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
+        "openapi" => import_openapi(&req.content, 20)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
+        other => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Unsupported import format '{other}'. Use 'curl' or 'openapi'."),
+            ));
+        }
+    };
+    validate_flow(&spec).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let dsl_yaml = serde_yaml::to_string(&spec).map_err(|e| internal_err(e.into()))?;
+    Ok(Json(json!({ "dsl_yaml": dsl_yaml, "flow": spec })))
 }
 
 async fn list_flows(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -411,7 +449,9 @@ async fn spa_handler(uri: Uri) -> Response {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/status", get(get_public_status))
         .route("/api/v1/templates", get(list_templates))
+        .route("/api/v1/import", post(import_flow))
         .route("/api/v1/flows", get(list_flows).post(save_flow))
         .route("/api/v1/flows/{id}", get(get_flow).delete(delete_flow))
         .route("/api/v1/flows/{id}/run", post(run_flow))
@@ -607,5 +647,47 @@ edges: []
         assert_eq!(arr.len(), 5);
         assert!(arr.iter().any(|t| t["id"] == "auth-chain"));
         assert!(arr.iter().any(|t| t["id"] == "graphql-ws"));
+
+        // Public status summary
+        let status_summary: Value = client
+            .get(format!("{base}/api/v1/status?hours=24"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status_summary["overall_status"], "operational");
+        assert_eq!(status_summary["flows"].as_array().unwrap().len(), 1);
+
+        // Import cURL & OpenAPI
+        let curl_imp: Value = client
+            .post(format!("{base}/api/v1/import"))
+            .json(&json!({
+                "format": "curl",
+                "content": "curl -X POST https://api.example.com/items -H 'Authorization: Bearer x' -d '{\"name\":\"widget\"}'"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(curl_imp["flow"]["nodes"][0]["config"]["method"], "POST");
+        assert!(curl_imp["dsl_yaml"].as_str().unwrap().contains("schema_version: 1"));
+
+        let oa_imp: Value = client
+            .post(format!("{base}/api/v1/import"))
+            .json(&json!({
+                "format": "openapi",
+                "content": "openapi: 3.0.0\ninfo:\n  title: Demo\npaths:\n  /ping:\n    get:\n      responses:\n        '200':\n          description: ok\n"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(oa_imp["flow"]["nodes"].as_array().unwrap().len(), 2);
     }
 }

@@ -32,6 +32,7 @@ import { RunsView } from './components/runs/RunsView';
 import { SettingsView } from './components/settings/SettingsView';
 import { YamlModal } from './components/settings/YamlModal';
 import { TemplateGalleryModal } from './components/modals/TemplateGalleryModal';
+import { ImportModal } from './components/modals/ImportModal';
 import { FlowSidebar } from './components/shell/FlowSidebar';
 import { Header, type MainTab, type SaveState } from './components/shell/Header';
 import { ToastStack, type ToastItem } from './components/ui/Toast';
@@ -85,6 +86,7 @@ function StudioInner() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [yamlModalOpen, setYamlModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
@@ -842,6 +844,7 @@ function StudioInner() {
         onSave={() => void handleSave()}
         onOpenPalette={() => setPaletteOpen(true)}
         onEditYaml={() => setYamlModalOpen(true)}
+        onOpenImport={() => setImportModalOpen(true)}
         onExportYaml={handleExportYaml}
         onDuplicateFlow={handleDuplicateCurrentFlow}
         onDeleteFlow={() => void handleDeleteCurrentFlow()}
@@ -936,7 +939,7 @@ function StudioInner() {
                       <Plus className="h-4 w-4" /> Add first step
                     </button>
 
-                    <div className="flex items-center justify-center gap-3 text-[12px]">
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-[12px]">
                       <button
                         type="button"
                         onClick={() => setYamlModalOpen(true)}
@@ -953,6 +956,15 @@ function StudioInner() {
                         style={{ color: 'var(--accent)' }}
                       >
                         or browse templates
+                      </button>
+                      <span style={{ color: 'var(--border-strong)' }}>·</span>
+                      <button
+                        type="button"
+                        onClick={() => setImportModalOpen(true)}
+                        className="font-medium hover:underline"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        import cURL / OpenAPI
                       </button>
                     </div>
 
@@ -1222,6 +1234,32 @@ function StudioInner() {
           }
         }}
         onClose={() => setTemplatesOpen(false)}
+      />
+
+      <ImportModal
+        open={importModalOpen}
+        onImported={(res) => {
+          try {
+            const spec = parseFlowYaml(res.dsl_yaml);
+            const existingIds = new Set(flows.map((f) => f.id));
+            if (existingIds.has(spec.id)) {
+              spec.id = `${spec.id}-${Math.floor(Date.now() / 1000) % 10000}`;
+            }
+            const nextYaml = dumpFlowYaml(spec);
+            setSelectedFlowId(null);
+            setScheduleActive(false);
+            setYamlText(nextYaml);
+            setSavedYamlSnapshot('');
+            setSelectedNodeId(null);
+            setCanvasRunOverlay(null);
+            setActiveTab('editor');
+            setImportModalOpen(false);
+            pushToast('info', `Imported '${spec.name}' — click Save to persist.`);
+          } catch (err) {
+            pushToast('error', `Import error: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }}
+        onClose={() => setImportModalOpen(false)}
       />
 
       <NodeDetailModal

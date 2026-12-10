@@ -49,6 +49,36 @@ pub struct FlowMetrics {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatusHistoryTick {
+    pub run_id: String,
+    pub status: String,
+    pub duration_ms: i64,
+    pub started_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlowStatusEntry {
+    pub flow_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub cron_expr: Option<String>,
+    pub enabled: bool,
+    pub current_status: String,
+    pub uptime_pct: Option<f64>,
+    pub p95_ms: Option<i64>,
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub recent_runs: Vec<StatusHistoryTick>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicStatusSummary {
+    pub overall_status: String,
+    pub window_hours: i64,
+    pub generated_at: DateTime<Utc>,
+    pub flows: Vec<FlowStatusEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredAlertChannel {
     pub id: String,
     pub name: String,
@@ -344,6 +374,82 @@ impl Storage {
             p50_ms,
             p95_ms,
             avg_ms,
+        })
+    }
+
+    pub async fn get_public_status(
+        &self,
+        window_hours: i64,
+        max_ticks: i64,
+    ) -> Result<PublicStatusSummary> {
+        let flows = self.list_flows().await?;
+        let mut entries = Vec::with_capacity(flows.len());
+        let mut has_outage = false;
+        let mut has_degraded = false;
+        let mut has_operational = false;
+
+        for flow in flows {
+            let metrics = self.get_flow_metrics(&flow.id, window_hours).await?;
+            let mut recent = self.list_runs(&flow.id, max_ticks.clamp(1, 60)).await?;
+            let latest_status = recent.first().map(|r| r.status.clone());
+            let last_run_at = recent.first().map(|r| r.started_at);
+            recent.reverse();
+
+            let ticks: Vec<StatusHistoryTick> = recent
+                .into_iter()
+                .map(|r| StatusHistoryTick {
+                    run_id: r.id,
+                    status: r.status,
+                    duration_ms: r.duration_ms,
+                    started_at: r.started_at,
+                })
+                .collect();
+
+            let current_status = match latest_status.as_deref() {
+                None => "unknown",
+                Some(s) if s.eq_ignore_ascii_case("FAILED") || s.eq_ignore_ascii_case("ERROR") => {
+                    has_outage = true;
+                    "outage"
+                }
+                Some(_) if metrics.uptime_pct.is_some_and(|u| u < 99.0) => {
+                    has_degraded = true;
+                    "degraded"
+                }
+                Some(_) => {
+                    has_operational = true;
+                    "operational"
+                }
+            };
+
+            entries.push(FlowStatusEntry {
+                flow_id: flow.id,
+                name: flow.name,
+                description: flow.description,
+                cron_expr: flow.cron_expr,
+                enabled: flow.enabled,
+                current_status: current_status.to_string(),
+                uptime_pct: metrics.uptime_pct,
+                p95_ms: metrics.p95_ms,
+                last_run_at,
+                recent_runs: ticks,
+            });
+        }
+
+        let overall_status = if has_outage {
+            "outage"
+        } else if has_degraded {
+            "degraded"
+        } else if has_operational {
+            "operational"
+        } else {
+            "unknown"
+        };
+
+        Ok(PublicStatusSummary {
+            overall_status: overall_status.to_string(),
+            window_hours: window_hours.max(1),
+            generated_at: Utc::now(),
+            flows: entries,
         })
     }
 
@@ -866,5 +972,11 @@ edges: []
         assert_eq!(metrics.p50_ms, Some(120));
         assert_eq!(metrics.p95_ms, Some(500));
         assert_eq!(metrics.avg_ms, Some(230));
+
+        let status = storage.get_public_status(24, 30).await.unwrap();
+        assert_eq!(status.flows.len(), 1);
+        assert_eq!(status.flows[0].current_status, "degraded");
+        assert_eq!(status.overall_status, "degraded");
+        assert_eq!(status.flows[0].recent_runs.len(), 5);
     }
 }

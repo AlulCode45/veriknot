@@ -4,6 +4,13 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+### Added
+- **Public Status Page & cURL / OpenAPI Importer (Langkah 11):**
+  - `veriknot-core`: `import_curl` (multi-line, header, `-d`/`--data-raw`, `-X`, `-L`) dan `import_openapi` (OpenAPI 3.x YAML/JSON -> chained `arrange` + `http_act` DAG).
+  - `veriknot-storage` & `veriknot-server`: `get_public_status`, endpoint `GET /api/v1/status?hours=24`, dan `POST /api/v1/import`.
+  - `veriknot-cli`: Subcommand `veriknot import <FILE> --format curl|openapi [-o OUTPUT]`.
+  - `web/`: Halaman publik `/status` (`PublicStatusPage`) dengan 30-run heartbeat bar, pemilih `24h | 7d | 30d`, auto-refresh 30s, serta `ImportModal` di Web Studio.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

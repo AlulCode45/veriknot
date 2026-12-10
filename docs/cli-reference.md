@@ -27,6 +27,22 @@ veriknot init disk-check.veriknot.yaml --template cli
 
 ---
 
+## 0b. `veriknot import`
+
+Mengimpor perintah `cURL` atau spesifikasi **OpenAPI 3.x** (YAML/JSON) menjadi file `.veriknot.yaml` yang tervalidasi.
+
+```bash
+veriknot import <FILE> --format <curl|openapi> [-o OUTPUT]
+```
+
+### Contoh
+```bash
+veriknot import request.sh --format curl -o login.veriknot.yaml
+veriknot import openapi.yaml --format openapi -o api-smoke.veriknot.yaml
+```
+
+---
+
 ## 1. `veriknot validate`
 
 Mem-parsing file `.veriknot.yaml`, memvalidasi `schema_version`, sintaks regex, dan topologi DAG (mendeteksi *cycle* atau edge ke node yang tidak ada) tanpa menjalankan request jaringan.

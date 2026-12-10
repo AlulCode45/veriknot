@@ -2,6 +2,8 @@ import type {
   FlowMetrics,
   FlowRunResult,
   FlowTemplate,
+  ImportFlowResponse,
+  PublicStatusSummary,
   RunEvent,
   StoredAlertChannel,
   StoredAlertRule,
@@ -93,6 +95,14 @@ export const api = {
     }),
   getMetrics: (flowId: string, hours = 24) =>
     requestJson<FlowMetrics>(`/api/v1/flows/${encodeURIComponent(flowId)}/metrics?hours=${hours}`),
+  getPublicStatus: (hours = 24) =>
+    requestJson<PublicStatusSummary>(`/api/v1/status?hours=${hours}`),
+  importFlow: (format: 'curl' | 'openapi', content: string) =>
+    requestJson<ImportFlowResponse>('/api/v1/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format, content }),
+    }),
   listTemplates: () => requestJson<FlowTemplate[]>('/api/v1/templates'),
   streamFlowRun: (
     flowId: string,

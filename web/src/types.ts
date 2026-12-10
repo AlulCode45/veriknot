@@ -195,6 +195,38 @@ export interface FlowTemplate {
   dsl_yaml: string;
 }
 
+export interface StatusHistoryTick {
+  run_id: string;
+  status: string;
+  duration_ms: number;
+  started_at: string;
+}
+
+export interface FlowStatusEntry {
+  flow_id: string;
+  name: string;
+  description?: string | null;
+  cron_expr?: string | null;
+  enabled: boolean;
+  current_status: 'operational' | 'degraded' | 'outage' | 'unknown' | string;
+  uptime_pct: number | null;
+  p95_ms: number | null;
+  last_run_at?: string | null;
+  recent_runs: StatusHistoryTick[];
+}
+
+export interface PublicStatusSummary {
+  overall_status: 'operational' | 'degraded' | 'outage' | 'unknown' | string;
+  window_hours: number;
+  generated_at: string;
+  flows: FlowStatusEntry[];
+}
+
+export interface ImportFlowResponse {
+  dsl_yaml: string;
+  flow: FlowSpec;
+}
+
 export interface StoredAlertRule {
   id: string;
   flow_id: string;

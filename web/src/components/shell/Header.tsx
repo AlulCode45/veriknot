@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   Check,
   Clock,
   Code2,
   Copy,
   Download,
+  FileUp,
   MoreHorizontal,
   Save,
   Search,
@@ -28,6 +30,7 @@ interface HeaderProps {
   onSave: () => void;
   onOpenPalette: () => void;
   onEditYaml: () => void;
+  onOpenImport: () => void;
   onExportYaml: () => void;
   onDuplicateFlow: () => void;
   onDeleteFlow: () => void;
@@ -46,6 +49,7 @@ export function Header({
   onSave,
   onOpenPalette,
   onEditYaml,
+  onOpenImport,
   onExportYaml,
   onDuplicateFlow,
   onDeleteFlow,
@@ -319,6 +323,27 @@ export function Header({
                 <Code2 className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
                 Edit as YAML
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenImport();
+                }}
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
+                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
+              >
+                <FileUp className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+                Import cURL / OpenAPI
+              </button>
+              <a
+                href="/status"
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
+                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
+              >
+                <Activity className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+                Public status page
+              </a>
               <button
                 type="button"
                 onClick={() => {

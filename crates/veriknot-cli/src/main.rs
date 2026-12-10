@@ -8,7 +8,8 @@ use std::sync::Arc;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 use veriknot_core::{
-    builtin_templates, find_template, parse_flow_yaml, validate_flow, RunStatus,
+    builtin_templates, find_template, import_curl, import_openapi, parse_flow_yaml, validate_flow,
+    RunStatus,
 };
 use veriknot_runners::FlowExecutor;
 use veriknot_scheduler::Scheduler;
@@ -66,6 +67,14 @@ enum Commands {
         /// List all available built-in flow templates and exit
         #[arg(long)]
         list: bool,
+    },
+    /// Import a cURL command file or OpenAPI 3.x spec into .veriknot.yaml
+    Import {
+        file: PathBuf,
+        #[arg(long, default_value = "curl")]
+        format: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
 }
 
@@ -202,6 +211,39 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 output.display(),
                 output.display()
             );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Import {
+            file,
+            format,
+            output,
+        } => {
+            let content = std::fs::read_to_string(&file)
+                .with_context(|| format!("Failed to read {}", file.display()))?;
+            let spec = match format.trim().to_ascii_lowercase().as_str() {
+                "curl" => import_curl(&content)?,
+                "openapi" => import_openapi(&content, 20)?,
+                other => anyhow::bail!("Unsupported format '{other}'. Use 'curl' or 'openapi'."),
+            };
+            validate_flow(&spec)?;
+            let yaml = serde_yaml::to_string(&spec)?;
+            if let Some(out_path) = output {
+                if let Some(parent) = out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                }
+                std::fs::write(&out_path, &yaml)
+                    .with_context(|| format!("Failed to write {}", out_path.display()))?;
+                println!(
+                    "Imported '{}' ({} nodes) -> {}",
+                    spec.name,
+                    spec.nodes.len(),
+                    out_path.display()
+                );
+            } else {
+                print!("{yaml}");
+            }
             Ok(ExitCode::SUCCESS)
         }
     }
