@@ -298,9 +298,9 @@ function StudioInner() {
         nodes: parsedSpec.nodes.filter((n) => n.id !== nodeId),
         edges: parsedSpec.edges.filter((e) => e.from !== nodeId && e.to !== nodeId),
       });
-      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+      setSelectedNodeId((cur) => (cur === nodeId ? null : cur));
     },
-    [parsedSpec, selectedNodeId, updateSpec]
+    [parsedSpec, updateSpec]
   );
 
   const handleDuplicateNode = useCallback(
@@ -342,22 +342,16 @@ function StudioInner() {
   const handleDeleteEdge = useCallback(
     (edgeId: string) => {
       if (!parsedSpec) return;
-      const idxMatch = edges.findIndex((e) => e.id === edgeId);
-      if (idxMatch < 0) return;
-      const targetEdge = edges[idxMatch];
       updateSpec({
         ...parsedSpec,
-        edges: parsedSpec.edges.filter(
-          (e) =>
-            !(
-              e.from === targetEdge.source &&
-              e.to === targetEdge.target &&
-              (e.source_port || 'pass') === (targetEdge.data?.source_port || 'pass')
-            )
-        ),
+        edges: parsedSpec.edges.filter((e, i) => {
+          const port = e.source_port || 'pass';
+          const computedId = e.id || `edge-${e.from}-${e.to}-${port}-${i}`;
+          return computedId !== edgeId;
+        }),
       });
     },
-    [edges, parsedSpec, updateSpec]
+    [parsedSpec, updateSpec]
   );
 
   const handleInsertNodeFromPicker = useCallback(
@@ -445,7 +439,15 @@ function StudioInner() {
         setPickerTarget({ kind: 'edge', edgeId, source, target, port }),
       onDeleteEdge: handleDeleteEdge,
     });
-    setNodes(g.nodes);
+    setNodes((prev) => {
+      const prevById = new Map(prev.map((p) => [p.id, p]));
+      return g.nodes.map((n) => {
+        const existing = prevById.get(n.id);
+        return existing
+          ? { ...n, selected: existing.selected, measured: existing.measured }
+          : n;
+      });
+    });
     setEdges(g.edges);
   }, [
     parsedSpec,
