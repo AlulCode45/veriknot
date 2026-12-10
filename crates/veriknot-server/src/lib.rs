@@ -644,9 +644,10 @@ edges: []
             .await
             .unwrap();
         let arr = templates.as_array().unwrap();
-        assert_eq!(arr.len(), 5);
+        assert_eq!(arr.len(), 6);
         assert!(arr.iter().any(|t| t["id"] == "auth-chain"));
         assert!(arr.iter().any(|t| t["id"] == "graphql-ws"));
+        assert!(arr.iter().any(|t| t["id"] == "browser"));
 
         // Public status summary
         let status_summary: Value = client

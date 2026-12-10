@@ -1,4 +1,5 @@
 pub mod adapter;
+pub mod browser;
 pub mod cli;
 pub mod executor;
 pub mod graphql;
@@ -6,6 +7,7 @@ pub mod http;
 pub mod ws;
 
 pub use adapter::AdapterActRunner;
+pub use browser::BrowserActRunner;
 pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
 pub use graphql::GraphqlActRunner;
@@ -570,5 +572,170 @@ edges: []
         assert!(!err_res.nodes[0].assertions[0]
             .message
             .contains("secret-gql-token"));
+    }
+
+    #[tokio::test]
+    async fn tc013_browser_act_cdp_steps_assertions_and_screenshot() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        // Mock CDP WebSocket server
+        let cdp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cdp_addr = cdp_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = cdp_listener.accept().await {
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(msg)) = ws.next().await {
+                        let Message::Text(txt) = msg else {
+                            if matches!(msg, Message::Close(_)) {
+                                break;
+                            }
+                            continue;
+                        };
+                        let req: Value = serde_json::from_str(txt.as_ref()).unwrap();
+                        let id = req["id"].as_u64().unwrap();
+                        let method = req["method"].as_str().unwrap_or("");
+                        let result = match method {
+                            "Runtime.evaluate" => {
+                                let expr = req["params"]["expression"].as_str().unwrap_or("");
+                                if expr.contains("document.readyState") {
+                                    json!({ "result": { "value": "complete" } })
+                                } else if expr.contains("document.title") {
+                                    json!({ "result": { "value": "VeriKnot Demo App" } })
+                                } else if expr.contains("document.body") {
+                                    json!({ "result": { "value": "Welcome to VeriKnot Demo" } })
+                                } else if expr.contains("Boolean(document.querySelector")
+                                    || expr.contains("el.click()")
+                                    || expr.contains("el.value =")
+                                {
+                                    json!({ "result": { "value": true } })
+                                } else if expr.contains("innerText") {
+                                    json!({ "result": { "value": "Dashboard Ready" } })
+                                } else if expr.contains("window.location.pathname") {
+                                    json!({ "result": { "value": "/dashboard" } })
+                                } else {
+                                    json!({ "result": { "value": null } })
+                                }
+                            }
+                            "Page.captureScreenshot" => {
+                                json!({ "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" })
+                            }
+                            _ => json!({}),
+                        };
+                        let reply = json!({ "id": id, "result": result }).to_string();
+                        if ws.send(Message::Text(reply.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        // 1. Passing E2E flow with screenshot: always
+        let pass_yaml = format!(
+            r#"
+schema_version: 1
+id: browser-pass
+name: "Browser E2E Pass"
+nodes:
+  - id: e2e
+    type: browser_act
+    config:
+      cdp_url: "ws://{cdp_addr}/devtools/page/1"
+      url: "https://app.example.com/login"
+      screenshot: always
+      steps:
+        - action: fill
+          selector: "input[name=email]"
+          value: "dev@veriknot.io"
+        - action: click
+          selector: "button[type=submit]"
+        - action: wait_for
+          selector: "h1"
+        - action: assert_text
+          selector: "h1"
+          contains: "Dashboard Ready"
+        - action: eval
+          script: "window.location.pathname"
+edges: []
+"#
+        );
+        let executor = FlowExecutor::new();
+        let pass_flow = parse_flow_yaml(&pass_yaml).unwrap();
+        let pass_res = executor
+            .execute(&pass_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(pass_res.status, RunStatus::Passed);
+        let out = pass_res.nodes[0].output.as_ref().unwrap();
+        assert_eq!(out.extra["title"], "VeriKnot Demo App");
+        assert!(out.extra["screenshot_png_base64"].as_str().is_some());
+
+        // 2. Failing assert_text triggers screenshot on_failure & redacts secrets
+        let fail_yaml = format!(
+            r#"
+schema_version: 1
+id: browser-fail
+name: "Browser E2E Fail"
+nodes:
+  - id: e2e_fail
+    type: browser_act
+    config:
+      cdp_url: "ws://{cdp_addr}/devtools/page/2"
+      url: "https://app.example.com"
+      screenshot: on_failure
+      steps:
+        - action: assert_text
+          selector: "h1"
+          contains: "{{{{secret.EXPECTED_TEXT}}}}"
+edges: []
+"#
+        );
+        let mut secrets = HashMap::new();
+        secrets.insert("EXPECTED_TEXT".to_string(), "TopSecretBanner99".to_string());
+        let fail_flow = parse_flow_yaml(&fail_yaml).unwrap();
+        let fail_res = executor
+            .execute(&fail_flow, HashMap::new(), secrets)
+            .await
+            .unwrap();
+        assert_eq!(fail_res.status, RunStatus::Failed);
+        assert!(fail_res.nodes[0].assertions[0].message.contains("[REDACTED]"));
+        assert!(!fail_res.nodes[0].assertions[0]
+            .message
+            .contains("TopSecretBanner99"));
+        assert!(fail_res.nodes[0]
+            .output
+            .as_ref()
+            .unwrap()
+            .extra["screenshot_png_base64"]
+            .as_str()
+            .is_some());
+
+        // 3. Restricted mode blocks local browser launch when cdp_url is omitted
+        let local_yaml = r#"
+schema_version: 1
+id: browser-local
+name: "Browser Local"
+nodes:
+  - id: e2e_local
+    type: browser_act
+    config:
+      url: "https://example.com"
+      steps: []
+edges: []
+"#;
+        let restricted = FlowExecutor::with_cli_runner(false);
+        let local_flow = parse_flow_yaml(local_yaml).unwrap();
+        let blocked = restricted
+            .execute(&local_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(blocked.status, RunStatus::Failed);
+        assert!(blocked.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("disabled"));
     }
 }

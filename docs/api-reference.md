@@ -10,7 +10,7 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 |---|---|---|
 | `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.3.0"}`). |
 | `GET` | `/api/v1/status?hours=24` | Ringkasan Public Status Page (`overall_status`, per-flow `uptime_pct`, `p95_ms`, dan 30 tick riwayat eksekusi terakhir). |
-| `GET` | `/api/v1/templates` | Daftar 5 template starter bawaan (`FlowTemplate[]`: `http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`). |
+| `GET` | `/api/v1/templates` | Daftar 6 template starter bawaan (`FlowTemplate[]`: `http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`, `browser`). |
 | `POST` | `/api/v1/import` | Konversi perintah `curl` atau spesifikasi `openapi` 3.x (YAML/JSON) menjadi `.veriknot.yaml` & `FlowSpec`. |
 | `GET` | `/api/v1/flows` | Daftar seluruh flow tersimpan (`Vec<StoredFlow>`). |
 | `POST` | `/api/v1/flows` | Simpan/update flow (`{ "dsl_yaml": "...", "enabled": true }`). Memvalidasi YAML & DAG (`400 Bad Request` jika cyclic/invalid). |

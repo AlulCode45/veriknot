@@ -52,6 +52,14 @@ const TEMPLATES: &[FlowTemplate] = &[
         tags: &["graphql", "websocket", "smoke"],
         dsl_yaml: include_str!("../../../examples/graphql-ws.veriknot.yaml"),
     },
+    FlowTemplate {
+        id: "browser",
+        name: "Headless Browser E2E Check",
+        category: "Browser E2E",
+        description: "Launch headless Chromium via CDP, run UI steps, assert DOM text, and capture screenshot evidence.",
+        tags: &["browser", "cdp", "e2e", "screenshot"],
+        dsl_yaml: include_str!("../../../examples/browser-e2e.veriknot.yaml"),
+    },
 ];
 
 /// Return all built-in starter flow templates.
@@ -75,7 +83,7 @@ mod tests {
     #[test]
     fn all_builtin_templates_parse_and_validate() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 5);
+        assert_eq!(templates.len(), 6);
         for tpl in templates {
             let parsed = parse_flow_yaml(tpl.dsl_yaml)
                 .unwrap_or_else(|e| panic!("Template '{}' failed to parse: {e}", tpl.id));

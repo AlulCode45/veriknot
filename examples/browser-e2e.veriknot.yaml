@@ -1,0 +1,27 @@
+schema_version: 1
+id: browser-e2e-smoke
+name: "Headless Browser E2E Check"
+description: "Open a web page via Headless Chromium (CDP), verify heading text, and capture screenshot on failure."
+
+nodes:
+  - id: check_landing
+    type: browser_act
+    name: "Verify Landing Page"
+    aaa_role: act_assert
+    position: { x: 140, y: 120 }
+    config:
+      url: "https://example.com"
+      viewport:
+        width: 1280
+        height: 800
+      screenshot: on_failure
+      timeout_ms: 30000
+      steps:
+        - action: wait_for
+          selector: "h1"
+          timeout_ms: 5000
+        - action: assert_text
+          selector: "h1"
+          contains: "Example Domain"
+
+edges: []

@@ -1,4 +1,5 @@
 use crate::adapter::AdapterActRunner;
+use crate::browser::BrowserActRunner;
 use crate::cli::CliActRunner;
 use crate::graphql::GraphqlActRunner;
 use crate::http::HttpActRunner;
@@ -23,6 +24,7 @@ pub struct FlowExecutor {
     adapter_runner: AdapterActRunner,
     graphql_runner: GraphqlActRunner,
     ws_runner: WsActRunner,
+    browser_runner: BrowserActRunner,
     allow_cli_runner: bool,
 }
 
@@ -44,6 +46,7 @@ impl FlowExecutor {
             adapter_runner: AdapterActRunner::new(),
             graphql_runner: GraphqlActRunner::new(),
             ws_runner: WsActRunner::new(),
+            browser_runner: BrowserActRunner::new(),
             allow_cli_runner,
         }
     }
@@ -356,6 +359,55 @@ impl FlowExecutor {
             "ws_act" => {
                 let res = self.ws_runner.execute(node, ctx).await;
                 self.finish_runner_attempt(node, attempt, start, res)
+            }
+            "browser_act" => {
+                match self
+                    .browser_runner
+                    .execute_browser(node, ctx, self.allow_cli_runner)
+                    .await
+                {
+                    Ok((output, mut browser_outcomes)) => {
+                        for o in &mut browser_outcomes {
+                            o.message = ctx.redact_str(&o.message);
+                            o.actual = ctx.redact_str(&o.actual);
+                        }
+                        let extra_assertions: Vec<AssertionOutcome> = node
+                            .assertions
+                            .iter()
+                            .map(|r| evaluate_assertion(&output, r))
+                            .collect();
+                        browser_outcomes.extend(extra_assertions);
+
+                        let extracted = extract_values(&output, &node.extract);
+                        let all_passed = browser_outcomes.iter().all(|a| a.passed);
+                        NodeExecutionResult {
+                            node_id: node.id.clone(),
+                            node_type: node.node_type.clone(),
+                            status: if all_passed {
+                                RunStatus::Passed
+                            } else {
+                                RunStatus::Failed
+                            },
+                            duration_ms: output.latency_ms,
+                            attempts: attempt,
+                            output: Some(output),
+                            extracted,
+                            assertions: browser_outcomes,
+                            error: None,
+                        }
+                    }
+                    Err(err) => NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(ctx.redact_str(&err.to_string())),
+                    },
+                }
             }
             "cli_act" => {
                 if !self.allow_cli_runner {

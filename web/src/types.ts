@@ -107,6 +107,7 @@ export interface NodeOutput {
   request_url?: string;
   request_method?: string;
   request_headers: Record<string, string>;
+  extra?: Record<string, unknown>;
 }
 
 export interface NodeExecutionResult {

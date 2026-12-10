@@ -6,7 +6,7 @@ Binary `veriknot` berada di crate `crates/veriknot-cli`.
 
 ## 0. `veriknot init`
 
-Membuat file starter `.veriknot.yaml` dari template bawaan (`http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`).
+Membuat file starter `.veriknot.yaml` dari template bawaan (`http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`, `browser`).
 
 ```bash
 veriknot init [OUTPUT] [--template <TEMPLATE>] [--force] [--list]
@@ -14,7 +14,7 @@ veriknot init [OUTPUT] [--template <TEMPLATE>] [--force] [--list]
 
 ### Opsi
 - `[OUTPUT]`: Path file tujuan (default: `flow.veriknot.yaml`).
-- `--template <TEMPLATE>`: Pilihan template (`http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`; default: `http`).
+- `--template <TEMPLATE>`: Pilihan template (`http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`, `browser`; default: `http`).
 - `--force`: Menimpa file jika sudah ada.
 - `--list`: Menampilkan daftar seluruh template bawaan beserta deskripsinya.
 

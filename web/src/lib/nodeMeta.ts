@@ -1,8 +1,8 @@
-import { Braces, FlaskConical, Globe, Radio, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
+import { Braces, FlaskConical, Globe, Monitor, Radio, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
 export interface NodeTypeMeta {
-  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'graphql_act' | 'ws_act' | 'assert';
+  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'graphql_act' | 'ws_act' | 'browser_act' | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
@@ -67,6 +67,15 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     usesAccentTile: true,
   },
   {
+    type: 'browser_act',
+    label: 'Browser E2E',
+    shortDescription: 'Run headless Chromium steps via CDP and capture screenshots',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Monitor,
+    usesAccentTile: true,
+  },
+  {
     type: 'assert',
     label: 'Assert',
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
@@ -94,6 +103,8 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'GraphQL Request';
     case 'ws_act':
       return 'WebSocket';
+    case 'browser_act':
+      return 'Browser E2E';
     case 'assert':
       return 'Assert';
     default:

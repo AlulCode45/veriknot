@@ -7,7 +7,7 @@ interface ResponseViewerProps {
 }
 
 export function ResponseViewer({ output }: ResponseViewerProps) {
-  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'raw'>('body');
+  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'screenshot' | 'raw'>('body');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -30,6 +30,11 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
 
   const headerEntries = Object.entries(output.headers ?? {});
   const hasStderr = Boolean(output.stderr && output.stderr.length > 0);
+  const screenshotB64 =
+    typeof output.extra?.screenshot_png_base64 === 'string' &&
+    output.extra.screenshot_png_base64.length > 0
+      ? output.extra.screenshot_png_base64
+      : null;
   const displayText =
     tab === 'body'
       ? formattedBody
@@ -73,6 +78,7 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
               ...(output.exit_code === undefined
                 ? [{ id: 'headers' as const, label: `Headers (${headerEntries.length})` }]
                 : []),
+              ...(screenshotB64 ? [{ id: 'screenshot' as const, label: 'Screenshot' }] : []),
               { id: 'raw', label: 'Raw' },
             ] as const
           ).map((t) => (
@@ -154,12 +160,37 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         </div>
       </div>
 
-      <pre
-        className="max-h-60 overflow-auto p-3 font-mono text-[12px] leading-relaxed"
-        style={{ color: 'var(--text)' }}
-      >
-        {filteredLines || '(empty)'}
-      </pre>
+      {tab === 'screenshot' && screenshotB64 ? (
+        <div className="space-y-2 p-3">
+          <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            <span>Captured PNG screenshot</span>
+            <a
+              href={`data:image/png;base64,${screenshotB64}`}
+              download="veriknot-screenshot.png"
+              className="font-medium hover:underline"
+              style={{ color: 'var(--accent)' }}
+            >
+              Download PNG
+            </a>
+          </div>
+          <img
+            src={`data:image/png;base64,${screenshotB64}`}
+            alt="Browser execution screenshot"
+            className="max-h-80 w-auto border object-contain"
+            style={{
+              borderColor: 'var(--border)',
+              borderRadius: 'var(--radius-chip)',
+            }}
+          />
+        </div>
+      ) : (
+        <pre
+          className="max-h-60 overflow-auto p-3 font-mono text-[12px] leading-relaxed"
+          style={{ color: 'var(--text)' }}
+        >
+          {filteredLines || '(empty)'}
+        </pre>
+      )}
     </div>
   );
 }

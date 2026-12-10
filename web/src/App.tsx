@@ -428,11 +428,21 @@ function StudioInner() {
                 expect_messages: 1,
                 timeout_ms: 10000,
               }
+            : meta.type === 'browser_act'
+            ? {
+                url: 'https://example.com',
+                screenshot: 'on_failure',
+                timeout_ms: 30000,
+                steps: [
+                  { action: 'wait_for', selector: 'h1', timeout_ms: 5000 },
+                  { action: 'assert_text', selector: 'h1', contains: 'Example' },
+                ],
+              }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
         assertions:
-          meta.type === 'arrange' || meta.type === 'adapter_act'
+          meta.type === 'arrange' || meta.type === 'adapter_act' || meta.type === 'browser_act'
             ? []
             : meta.type === 'cli_act'
             ? [{ type: 'exit_code', expect: 0 }]

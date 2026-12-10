@@ -116,7 +116,28 @@ Membuka koneksi WebSocket (`ws://` / `wss://`), mengirim daftar pesan teks, menu
     timeout_ms: 10000           # Default: 10000
 ```
 
-### 2.7 `assert`
+### 2.7 `browser_act`
+Menjalankan Headless Browser E2E test via Chrome DevTools Protocol (CDP) dengan `BrowserActRunner` (menggunakan Chromium lokal atau remote `cdp_url`), mendukung langkah DOM interaktif dan capture screenshot PNG.
+```yaml
+- id: e2e_login
+  type: browser_act
+  aaa_role: act_assert
+  config:
+    url: "https://example.com"
+    cdp_url: ""                  # Opsional: ws://... atau http://127.0.0.1:9222
+    viewport: { width: 1280, height: 800 }
+    screenshot: on_failure       # on_failure | always | never
+    timeout_ms: 30000
+    steps:
+      - action: wait_for
+        selector: "h1"
+      - action: assert_text
+        selector: "h1"
+        contains: "Example Domain"
+```
+Aksi `steps` yang didukung: `goto`, `wait_for`, `click`, `fill`, `assert_text` (`contains` / `exact`), dan `eval`.
+
+### 2.8 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
 ---

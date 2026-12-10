@@ -5,6 +5,10 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 ## [Unreleased]
 
 ### Added
+- **Headless Browser E2E Runner (Langkah 12 / Phase 4):**
+  - `veriknot-runners`: `BrowserActRunner` (`type: browser_act`) via Chrome DevTools Protocol (CDP) mendukung `goto`, `wait_for`, `click`, `fill`, `assert_text`, `eval`, remote `cdp_url` atau auto-launch Chromium lokal (dibatasi `--disable-cli-runner`), serta capture screenshot PNG (`on_failure` / `always` / `never`).
+  - `veriknot-core`: Menambahkan template `browser` (`examples/browser-e2e.veriknot.yaml`).
+  - `web/`: Dukungan node **Browser E2E** di `NodePicker`, `VeriKnotNode`, `NodeInspector` (step builder), serta tab `Screenshot` + tombol download PNG di `ResponseViewer`.
 - **Public Status Page & cURL / OpenAPI Importer (Langkah 11):**
   - `veriknot-core`: `import_curl` (multi-line, header, `-d`/`--data-raw`, `-X`, `-L`) dan `import_openapi` (OpenAPI 3.x YAML/JSON -> chained `arrange` + `http_act` DAG).
   - `veriknot-storage` & `veriknot-server`: `get_public_status`, endpoint `GET /api/v1/status?hours=24`, dan `POST /api/v1/import`.
