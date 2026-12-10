@@ -18,3 +18,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `HttpActRunner` (`reqwest`, timeout, redirect policy, batas body 256 KB dengan `truncated: true`) dan `FlowExecutor` (routing port `pass`/`fail`/`always`, status `Skipped`, dan `retry_policy` + backoff).
   - Subcommand CLI `veriknot validate` dan `veriknot run` (`--json`, `--env KEY=VALUE`) beserta contoh `examples/http-health.veriknot.yaml`.
 - **Developer Documentation:** Panduan `docs/` (`architecture.md`, `dsl-reference.md`, `cli-reference.md`, `extending-runners.md`), `CONTRIBUTING.md`, dan `CHANGELOG.md`.
+- **Storage, Scheduler & Alert Notifiers (Langkah 3):**
+  - `veriknot-storage`: SQLite WAL (`sqlx`) dengan `busy_timeout`, migrasi idempotent (`flows`, `flow_runs`, `alert_channels`, `alert_rules`, `alert_events`), dan `prune_old_runs`.
+  - `veriknot-notify`: `WebhookNotifier`, `DiscordNotifier`, `TelegramNotifier`, serta state machine anti-flaky (`evaluate_alert_transition` untuk `Failure` & `Recovery`).
+  - `veriknot-scheduler`: Normalisasi Cron 5/6-field, `skip_if_running` overlap guard, concurrency `Semaphore`, dan integrasi persistence + alert dispatch.
+  - Dokumentasi baru: `docs/storage-scheduler-alerts.md`.

@@ -1,4 +1,372 @@
-/// Cron & interval scheduler with overlap policy and anti-flaky retry tracking.
-pub fn scheduler_info() -> &'static str {
-    "veriknot-scheduler (cron engine ready)"
+use anyhow::{anyhow, Result};
+use chrono::{DateTime, Utc};
+use cron::Schedule;
+use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
+use std::sync::Arc;
+use tokio::sync::{watch, Mutex, Semaphore};
+use tracing::{error, info, warn};
+use uuid::Uuid;
+use veriknot_core::{parse_flow_yaml, FlowRunResult, RunStatus};
+use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType, AlertPayload};
+use veriknot_runners::FlowExecutor;
+use veriknot_storage::{Storage, StoredAlertEvent};
+
+/// Normalize 5-field standard cron (`* * * * *`) into 6-field cron (`0 * * * * *`) required by `cron` crate.
+pub fn normalize_cron_expr(expr: &str) -> Result<String> {
+    let parts: Vec<&str> = expr.split_whitespace().collect();
+    match parts.len() {
+        5 => Ok(format!("0 {}", parts.join(" "))),
+        6 | 7 => Ok(parts.join(" ")),
+        other => Err(anyhow!(
+            "Invalid cron expression '{expr}': expected 5 or 6 fields, got {other}"
+        )),
+    }
+}
+
+/// Parse a 5-field or 6-field cron expression.
+pub fn parse_cron(expr: &str) -> Result<Schedule> {
+    let normalized = normalize_cron_expr(expr)?;
+    Schedule::from_str(&normalized)
+        .map_err(|e| anyhow!("Invalid cron expression '{expr}': {e}"))
+}
+
+/// Coordinates scheduled flow executions, overlap protection, evidence persistence, and alerting.
+pub struct Scheduler {
+    storage: Arc<Storage>,
+    executor: Arc<FlowExecutor>,
+    running_flows: Arc<Mutex<HashSet<String>>>,
+    concurrency: Arc<Semaphore>,
+    retention_days: i64,
+}
+
+impl Scheduler {
+    pub fn new(storage: Arc<Storage>, executor: Arc<FlowExecutor>, max_concurrency: usize) -> Self {
+        Self {
+            storage,
+            executor,
+            running_flows: Arc::new(Mutex::new(HashSet::new())),
+            concurrency: Arc::new(Semaphore::new(max_concurrency.max(1))),
+            retention_days: 30,
+        }
+    }
+
+    /// Execute a single stored flow by ID, honoring `skip_if_running` overlap policy and dispatching alerts.
+    /// Returns `Ok(None)` if skipped due to an in-flight run.
+    pub async fn run_once_for_flow(
+        &self,
+        flow_id: &str,
+        trigger_type: &str,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+    ) -> Result<Option<FlowRunResult>> {
+        let stored = self
+            .storage
+            .get_flow(flow_id)
+            .await?
+            .ok_or_else(|| anyhow!("Flow '{flow_id}' not found"))?;
+
+        if stored.overlap_policy == "skip_if_running" {
+            let mut active = self.running_flows.lock().await;
+            if active.contains(flow_id) {
+                warn!(flow_id, "Skipping scheduled run due to overlap_policy=skip_if_running");
+                return Ok(None);
+            }
+            active.insert(flow_id.to_string());
+        }
+
+        let _permit = self.concurrency.acquire().await?;
+        let spec = parse_flow_yaml(&stored.dsl_yaml)?;
+        let exec_result = self.executor.execute(&spec, env, secrets).await;
+
+        if stored.overlap_policy == "skip_if_running" {
+            let mut active = self.running_flows.lock().await;
+            active.remove(flow_id);
+        }
+
+        let result = exec_result?;
+        self.storage.save_run(trigger_type, &result).await?;
+        self.process_alerts(&stored.name, &result).await?;
+        Ok(Some(result))
+    }
+
+    async fn process_alerts(&self, flow_name: &str, result: &FlowRunResult) -> Result<()> {
+        let rules = self.storage.list_alert_rules_for_flow(&result.flow_id).await?;
+        for rule in rules {
+            let (new_count, new_state, maybe_event) = evaluate_alert_transition(
+                result.status,
+                rule.consecutive_failures_count,
+                rule.consecutive_failures_threshold,
+                &rule.last_state,
+            );
+            self.storage
+                .update_alert_rule_state(&rule.id, new_count, new_state)
+                .await?;
+
+            if let Some(event_type) = maybe_event {
+                let Some(channel) = self.storage.get_alert_channel(&rule.channel_id).await? else {
+                    continue;
+                };
+                if !channel.enabled {
+                    continue;
+                }
+
+                let summary = build_failure_summary(result);
+                let payload = AlertPayload {
+                    flow_id: result.flow_id.clone(),
+                    flow_name: flow_name.to_string(),
+                    run_id: result.run_id.clone(),
+                    event_type,
+                    duration_ms: result.duration_ms,
+                    summary,
+                };
+
+                let (delivery_status, error_message) =
+                    match build_notifier(&channel.channel_type, &channel.config_json) {
+                        Ok(notifier) => match notifier.send(&payload).await {
+                            Ok(()) => ("SENT".to_string(), None),
+                            Err(e) => ("FAILED".to_string(), Some(e.to_string())),
+                        },
+                        Err(e) => ("FAILED".to_string(), Some(e.to_string())),
+                    };
+
+                let event_label = match event_type {
+                    AlertEventType::Failure => "FAILURE",
+                    AlertEventType::Recovery => "RECOVERY",
+                };
+
+                self.storage
+                    .record_alert_event(&StoredAlertEvent {
+                        id: Uuid::new_v4().to_string(),
+                        alert_rule_id: rule.id.clone(),
+                        flow_run_id: result.run_id.clone(),
+                        event_type: event_label.to_string(),
+                        delivery_status,
+                        error_message,
+                        sent_at: Utc::now(),
+                    })
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Background tick loop checking due Cron schedules every second until `shutdown_rx` signals `true`.
+    pub async fn start(self: Arc<Self>, mut shutdown_rx: watch::Receiver<bool>) {
+        let mut last_due: HashMap<String, DateTime<Utc>> = HashMap::new();
+        let mut last_prune = Utc::now();
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    let now = Utc::now();
+                    if (now - last_prune).num_seconds() >= 3600 {
+                        if let Err(e) = self.storage.prune_old_runs(self.retention_days).await {
+                            error!("Retention prune error: {e}");
+                        }
+                        last_prune = now;
+                    }
+
+                    match self.storage.list_flows().await {
+                        Ok(flows) => {
+                            for flow in flows.into_iter().filter(|f| f.enabled) {
+                                let Some(ref expr) = flow.cron_expr else {
+                                    continue;
+                                };
+                                let Ok(schedule) = parse_cron(expr) else {
+                                    continue;
+                                };
+                                let since = last_due
+                                    .get(&flow.id)
+                                    .copied()
+                                    .unwrap_or_else(|| now - chrono::Duration::seconds(1));
+                                if let Some(next_fire) = schedule.after(&since).next() {
+                                    if next_fire <= now {
+                                        last_due.insert(flow.id.clone(), now);
+                                        let sched = self.clone();
+                                        let fid = flow.id.clone();
+                                        tokio::spawn(async move {
+                                            info!(flow_id = %fid, "Triggering scheduled flow");
+                                            if let Err(e) = sched
+                                                .run_once_for_flow(&fid, "cron", HashMap::new(), HashMap::new())
+                                                .await
+                                            {
+                                                error!(flow_id = %fid, "Scheduled run failed: {e}");
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => error!("Scheduler failed to list flows: {e}"),
+                    }
+                }
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        info!("Scheduler shutting down");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn build_failure_summary(result: &FlowRunResult) -> String {
+    if result.status == RunStatus::Passed {
+        return format!("All {} nodes passed", result.nodes.len());
+    }
+    for n in &result.nodes {
+        if let Some(err) = &n.error {
+            return format!("Node '{}' error: {}", n.node_id, err);
+        }
+        for a in &n.assertions {
+            if !a.passed {
+                return format!("Node '{}' assertion failed: {}", n.node_id, a.message);
+            }
+        }
+    }
+    "Flow failed".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{routing::get, routing::post, Json, Router};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::net::TcpListener;
+    use veriknot_core::parse_flow_yaml;
+
+    #[test]
+    fn tc005_cron_normalization_5_and_6_fields() {
+        assert_eq!(normalize_cron_expr("*/1 * * * *").unwrap(), "0 */1 * * * *");
+        assert_eq!(
+            normalize_cron_expr("*/10 * * * * *").unwrap(),
+            "*/10 * * * * *"
+        );
+        assert!(parse_cron("*/1 * * * *").is_ok());
+        assert!(parse_cron("bad cron").is_err());
+    }
+
+    #[tokio::test]
+    async fn tc005b_scheduler_threshold_alert_recovery_and_overlap_guard() {
+        let should_fail = Arc::new(AtomicBool::new(true));
+        let fail_flag = should_fail.clone();
+        let alerts: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let alerts_ref = alerts.clone();
+
+        let app = Router::new()
+            .route(
+                "/health",
+                get(move || {
+                    let f = fail_flag.clone();
+                    async move {
+                        if f.load(Ordering::SeqCst) {
+                            (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "down")
+                        } else {
+                            (axum::http::StatusCode::OK, "up")
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/hook",
+                post(move |Json(v): Json<serde_json::Value>| {
+                    let a = alerts_ref.clone();
+                    async move {
+                        a.lock()
+                            .unwrap()
+                            .push(v["event_type"].as_str().unwrap_or("").to_string());
+                        "ok"
+                    }
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = format!("http://{addr}");
+
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let yaml = format!(
+            r#"
+schema_version: 1
+id: svc-health
+name: "Service Health"
+schedule:
+  cron: "*/1 * * * *"
+  overlap_policy: skip_if_running
+nodes:
+  - id: ping
+    type: http_act
+    config:
+      method: GET
+      url: "{base}/health"
+    assertions:
+      - type: status_code
+        expect: 200
+edges: []
+"#
+        );
+        let spec = parse_flow_yaml(&yaml).unwrap();
+        storage.upsert_flow(&spec, &yaml, true).await.unwrap();
+        storage
+            .upsert_alert_channel(
+                "ch-1",
+                "Local Webhook",
+                "webhook",
+                &json!({ "url": format!("{base}/hook") }),
+                true,
+            )
+            .await
+            .unwrap();
+        storage
+            .upsert_alert_rule("rule-1", "svc-health", "ch-1", 2, true)
+            .await
+            .unwrap();
+
+        let sched = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 4));
+
+        // Fail #1 -> below threshold (2), no alert yet
+        let r1 = sched
+            .run_once_for_flow("svc-health", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(r1.status, RunStatus::Failed);
+        assert_eq!(alerts.lock().unwrap().len(), 0);
+
+        // Fail #2 -> hits threshold (2), emits FAILURE
+        let r2 = sched
+            .run_once_for_flow("svc-health", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(r2.status, RunStatus::Failed);
+        assert_eq!(*alerts.lock().unwrap(), vec!["FAILURE"]);
+
+        // Service recovers -> emits RECOVERY
+        should_fail.store(false, Ordering::SeqCst);
+        let r3 = sched
+            .run_once_for_flow("svc-health", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(r3.status, RunStatus::Passed);
+        assert_eq!(*alerts.lock().unwrap(), vec!["FAILURE", "RECOVERY"]);
+
+        // Overlap guard test
+        sched
+            .running_flows
+            .lock()
+            .await
+            .insert("svc-health".to_string());
+        let skipped = sched
+            .run_once_for_flow("svc-health", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert!(skipped.is_none());
+    }
 }
