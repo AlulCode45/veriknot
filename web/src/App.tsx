@@ -410,6 +410,20 @@ function StudioInner() {
             ? { command: 'echo', args: ['{"status":"ok"}'], timeout_ms: 10000 }
             : meta.type === 'adapter_act'
             ? { framework: 'pytest', args: [], timeout_ms: 60000 }
+            : meta.type === 'graphql_act'
+            ? {
+                url: 'https://api.example.com/graphql',
+                query: 'query Health { __typename }',
+                fail_on_graphql_errors: true,
+                timeout_ms: 15000,
+              }
+            : meta.type === 'ws_act'
+            ? {
+                url: 'wss://echo.example.com/ws',
+                send_messages: ['{"type":"ping"}'],
+                expect_messages: 1,
+                timeout_ms: 10000,
+              }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
@@ -418,6 +432,8 @@ function StudioInner() {
             ? []
             : meta.type === 'cli_act'
             ? [{ type: 'exit_code', expect: 0 }]
+            : meta.type === 'ws_act'
+            ? [{ type: 'status_code', expect: 101 }]
             : [{ type: 'status_code', expect: 200 }],
       };
 

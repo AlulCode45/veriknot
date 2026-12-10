@@ -83,7 +83,40 @@ Menjalankan external test suite (**Pytest**, **Jest**, **Vitest**, **Pest**, **G
     timeout_ms: 60000           # Default: 60000
 ```
 
-### 2.5 `assert`
+### 2.5 `graphql_act`
+Mengirim request GraphQL (`POST`) dengan `GraphqlActRunner`.
+```yaml
+- id: gql_check
+  type: graphql_act
+  aaa_role: act_assert
+  config:
+    url: "{{env.BASE_URL}}/graphql"
+    operation_name: "Health"    # Opsional
+    query: "query Health { __typename }"
+    variables:                  # Opsional
+      limit: 10
+    headers:
+      Authorization: "Bearer {{secret.API_TOKEN}}"
+    fail_on_graphql_errors: true # Default: true (gagal bila body_json.errors non-empty)
+    timeout_ms: 15000            # Default: 15000
+```
+
+### 2.6 `ws_act`
+Membuka koneksi WebSocket (`ws://` / `wss://`), mengirim daftar pesan teks, menunggu sejumlah frame balasan, dan mengevaluasi assertions terhadap payload terakhir.
+```yaml
+- id: ws_echo
+  type: ws_act
+  aaa_role: act_assert
+  config:
+    url: "wss://echo.example.com/ws"
+    headers:
+      Authorization: "Bearer {{secret.WS_TOKEN}}"
+    send_messages: ['{"type":"ping"}']
+    expect_messages: 1          # Default: 1
+    timeout_ms: 10000           # Default: 10000
+```
+
+### 2.7 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
 ---

@@ -9,6 +9,10 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-runners`: `AdapterActRunner` (`type: adapter_act`) mendukung **Pytest**, **Jest**, **Vitest**, **Pest**, **Go test**, dan **JUnit XML** generik dengan parser `quick-xml` / JSON / NDJSON yang mengonversi setiap test case ke `AssertionOutcome`, serta proteksi `--disable-cli-runner` dan redaksi secret.
   - `web/`: Dukungan node **Test Adapter** di `NodePicker`, `VeriKnotNode`, dan `NodeInspector` (pilihan framework, command override, args, `cwd`, `report_path`, `timeout_ms`).
   - Contoh baru `examples/adapter-tests.veriknot.yaml`.
+- **GraphQL & WebSocket Runners (Langkah 9 / Phase 3):**
+  - `veriknot-runners`: `GraphqlActRunner` (`type: graphql_act`, query/operationName/variables, deteksi `errors` array otomatis dengan `fail_on_graphql_errors`) dan `WsActRunner` (`type: ws_act`, handshake headers, `send_messages`, `expect_messages`, `tokio-tungstenite` + `rustls-tls-webpki-roots`).
+  - `web/`: Dukungan node **GraphQL Request** dan **WebSocket** di `NodePicker`, `VeriKnotNode`, dan `NodeInspector`.
+  - Contoh baru `examples/graphql-ws.veriknot.yaml`.
 
 ## [0.2.0] - 2026-12-11
 

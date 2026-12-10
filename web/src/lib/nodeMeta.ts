@@ -1,8 +1,8 @@
-import { FlaskConical, Globe, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
+import { Braces, FlaskConical, Globe, Radio, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
 export interface NodeTypeMeta {
-  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'assert';
+  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'graphql_act' | 'ws_act' | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
@@ -49,6 +49,24 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     usesAccentTile: true,
   },
   {
+    type: 'graphql_act',
+    label: 'GraphQL Request',
+    shortDescription: 'Send a GraphQL query or mutation with variables and error checks',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Braces,
+    usesAccentTile: true,
+  },
+  {
+    type: 'ws_act',
+    label: 'WebSocket',
+    shortDescription: 'Connect via WS/WSS, send messages, and assert received frames',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Radio,
+    usesAccentTile: true,
+  },
+  {
     type: 'assert',
     label: 'Assert',
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
@@ -72,6 +90,10 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'CLI Command';
     case 'adapter_act':
       return 'Test Adapter';
+    case 'graphql_act':
+      return 'GraphQL Request';
+    case 'ws_act':
+      return 'WebSocket';
     case 'assert':
       return 'Assert';
     default:

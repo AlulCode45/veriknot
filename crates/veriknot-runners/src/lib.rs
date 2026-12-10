@@ -1,12 +1,16 @@
 pub mod adapter;
 pub mod cli;
 pub mod executor;
+pub mod graphql;
 pub mod http;
+pub mod ws;
 
 pub use adapter::AdapterActRunner;
 pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
+pub use graphql::GraphqlActRunner;
 pub use http::HttpActRunner;
+pub use ws::WsActRunner;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -404,5 +408,167 @@ edges:
             .as_deref()
             .unwrap()
             .contains("disabled"));
+    }
+
+    #[tokio::test]
+    async fn tc012_graphql_and_websocket_runners() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        use tokio_tungstenite::tungstenite::Message;
+
+        // Mock GraphQL server
+        let gql_app = Router::new().route(
+            "/graphql",
+            post(|Json(body): Json<Value>| async move {
+                let query = body.get("query").and_then(|v| v.as_str()).unwrap_or("");
+                if query.contains("failSecret") {
+                    let token = body
+                        .get("variables")
+                        .and_then(|v| v.get("token"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    Json(json!({
+                        "data": null,
+                        "errors": [{ "message": format!("Denied for {token}") }]
+                    }))
+                } else {
+                    Json(json!({
+                        "data": { "health": { "ok": true, "service": "veriknot" } }
+                    }))
+                }
+            }),
+        );
+        let gql_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gql_addr = gql_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(gql_listener, gql_app).await.unwrap();
+        });
+
+        // Mock WebSocket echo server verifying Authorization header
+        let ws_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws_addr = ws_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = ws_listener.accept().await {
+                tokio::spawn(async move {
+                    let mut authorized = false;
+                    let callback = |req: &Request, resp: Response| {
+                        if let Some(auth) = req.headers().get("authorization") {
+                            if auth == "Bearer ws-token-123" {
+                                authorized = true;
+                            }
+                        }
+                        Ok(resp)
+                    };
+                    let mut ws = tokio_tungstenite::accept_hdr_async(stream, callback)
+                        .await
+                        .unwrap();
+                    if authorized {
+                        while let Some(Ok(msg)) = ws.next().await {
+                            if let Message::Text(txt) = msg {
+                                let reply = json!({ "echo": txt.to_string() }).to_string();
+                                let _ = ws.send(Message::Text(reply.into())).await;
+                                break;
+                            }
+                        }
+                    }
+                    let _ = ws.close(None).await;
+                });
+            }
+        });
+
+        let ok_yaml = format!(
+            r#"
+schema_version: 1
+id: gql-ws-ok
+name: "GraphQL & WS"
+nodes:
+  - id: gql_ok
+    type: graphql_act
+    config:
+      url: "http://{gql_addr}/graphql"
+      query: "query Health {{ health {{ ok service }} }}"
+    assertions:
+      - type: status_code
+        expect: 200
+      - type: jsonpath
+        expr: "$.data.health.ok"
+        operator: eq
+        expect: true
+  - id: ws_echo
+    type: ws_act
+    config:
+      url: "ws://{ws_addr}/ws"
+      headers:
+        Authorization: "Bearer {{{{secret.WS_TOKEN}}}}"
+      send_messages:
+        - "ping-ok"
+      expect_messages: 1
+    assertions:
+      - type: status_code
+        expect: 101
+      - type: jsonpath
+        expr: "$.echo"
+        operator: eq
+        expect: "ping-ok"
+edges:
+  - from: gql_ok
+    source_port: pass
+    to: ws_echo
+"#
+        );
+
+        let mut secrets = HashMap::new();
+        secrets.insert("WS_TOKEN".to_string(), "ws-token-123".to_string());
+        secrets.insert("GQL_SECRET".to_string(), "secret-gql-token".to_string());
+
+        let executor = FlowExecutor::new();
+        let ok_flow = parse_flow_yaml(&ok_yaml).unwrap();
+        let ok_res = executor
+            .execute(&ok_flow, HashMap::new(), secrets.clone())
+            .await
+            .unwrap();
+        assert_eq!(ok_res.status, RunStatus::Passed);
+        assert_eq!(ok_res.nodes[0].status, RunStatus::Passed);
+        assert_eq!(ok_res.nodes[1].status, RunStatus::Passed);
+        assert_eq!(
+            ok_res.nodes[1]
+                .output
+                .as_ref()
+                .unwrap()
+                .request_headers
+                .get("Authorization")
+                .map(String::as_str),
+            Some("[REDACTED]")
+        );
+
+        // GraphQL errors fail the node and redact secrets in error message
+        let err_yaml = format!(
+            r#"
+schema_version: 1
+id: gql-err
+name: "GraphQL Error"
+nodes:
+  - id: gql_fail
+    type: graphql_act
+    config:
+      url: "http://{gql_addr}/graphql"
+      query: "query failSecret($token: String!) {{ secret(token: $token) }}"
+      variables:
+        token: "{{{{secret.GQL_SECRET}}}}"
+      fail_on_graphql_errors: true
+edges: []
+"#
+        );
+        let err_flow = parse_flow_yaml(&err_yaml).unwrap();
+        let err_res = executor
+            .execute(&err_flow, HashMap::new(), secrets)
+            .await
+            .unwrap();
+        assert_eq!(err_res.status, RunStatus::Failed);
+        assert_eq!(err_res.nodes[0].status, RunStatus::Failed);
+        assert!(err_res.nodes[0].assertions[0].message.contains("[REDACTED]"));
+        assert!(!err_res.nodes[0].assertions[0]
+            .message
+            .contains("secret-gql-token"));
     }
 }

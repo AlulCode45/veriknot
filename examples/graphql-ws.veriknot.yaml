@@ -1,0 +1,56 @@
+schema_version: 1
+id: graphql-ws-smoke
+name: "GraphQL & WebSocket Smoke Flow"
+description: "Query a GraphQL API and verify WebSocket echo latency and payload."
+
+nodes:
+  - id: gql_health
+    type: graphql_act
+    name: "GraphQL Health Query"
+    aaa_role: act_assert
+    position: { x: 100, y: 120 }
+    config:
+      url: "https://countries.trevorblades.com/graphql"
+      operation_name: "CountryInfo"
+      query: |
+        query CountryInfo($code: ID!) {
+          country(code: $code) {
+            name
+            currency
+          }
+        }
+      variables:
+        code: "ID"
+      fail_on_graphql_errors: true
+      timeout_ms: 15000
+    assertions:
+      - type: status_code
+        expect: 200
+      - type: jsonpath
+        expr: "$.data.country.name"
+        operator: eq
+        expect: "Indonesia"
+
+  - id: ws_ping
+    type: ws_act
+    name: "WebSocket Echo"
+    aaa_role: act_assert
+    position: { x: 460, y: 120 }
+    config:
+      url: "wss://ws.postman-echo.com/raw"
+      send_messages:
+        - '{"ping":"veriknot"}'
+      expect_messages: 1
+      timeout_ms: 10000
+    assertions:
+      - type: status_code
+        expect: 101
+      - type: jsonpath
+        expr: "$.ping"
+        operator: eq
+        expect: "veriknot"
+
+edges:
+  - from: gql_health
+    source_port: pass
+    to: ws_ping
