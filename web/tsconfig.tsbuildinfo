@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/flowsync.ts","./src/main.tsx","./src/types.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/flowsync.ts","./src/main.tsx","./src/types.ts","./src/components/commandpalette.tsx","./src/components/canvas/veriknotnode.tsx","./src/components/code/yamleditor.tsx","./src/components/inspector/nodeinspector.tsx","./src/components/runs/diffviewer.tsx","./src/components/sidebar/flowsidebar.tsx"],"version":"5.9.3"}

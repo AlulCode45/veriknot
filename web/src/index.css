@@ -1,9 +1,81 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+@import "./styles/tokens.css";
 
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
+  font-family: var(--vk-font-sans);
+  background-color: var(--vk-bg-canvas);
+  color: var(--vk-text-primary);
+}
+
+.font-mono,
+code,
+pre,
+textarea.vk-mono {
+  font-family: var(--vk-font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--vk-accent);
+  outline-offset: 1px;
+}
+
+/* React Flow theme integration */
+.react-flow__controls {
+  background: var(--vk-bg-panel);
+  border: 1px solid var(--vk-border);
+  border-radius: var(--vk-radius-md);
+  box-shadow: none;
+}
+
+.react-flow__controls-button {
+  background: var(--vk-bg-panel);
+  border-bottom: 1px solid var(--vk-border);
+  color: var(--vk-text-secondary);
+  fill: currentColor;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--vk-bg-hover);
+  color: var(--vk-text-primary);
+}
+
+.react-flow__minimap {
+  background: var(--vk-bg-panel);
+  border: 1px solid var(--vk-border);
+  border-radius: var(--vk-radius-md);
+}
+
+.react-flow__edge-textbg {
+  fill: var(--vk-bg-panel);
+}
+
+.react-flow__edge-text {
+  fill: var(--vk-text-secondary);
+  font-family: var(--vk-font-mono);
+  font-size: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

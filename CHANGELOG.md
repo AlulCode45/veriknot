@@ -28,3 +28,7 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `web/`: VeriKnot Studio interaktif dengan `@xyflow/react`, sinkronisasi dua arah **Visual ↔ YAML**, Node Inspector, dan **Expected vs Actual Diff Viewer**.
   - `veriknot-cli`: `veriknot serve` terhubung ke `Storage` SQLite WAL, background `Scheduler`, dan auto-seed flow contoh saat database kosong.
   - Dokumentasi baru: `docs/api-reference.md`.
+- **Web Studio UI Redesign:**
+  - Design tokens (`web/src/styles/tokens.css`) dengan tema Dark default + Light theme sungguhan, aksen tunggal Signal Teal, serta font lokal `@fontsource/ibm-plex-sans` dan `@fontsource/jetbrains-mono`.
+  - Custom `VeriKnotNode` dengan anatomi Hybrid AAA, 3 port berbeda bentuk/warna/label (`pass` / `fail` / `always`), dan status indikator aksesibel.
+  - `NodeInspector` (tab Arrange / Act / Assert), `DiffViewer` (Git-style Expected vs Actual diff + Alert State Timeline), `YamlEditor` (line gutter + sync status), `FlowSidebar` (filter + sparkline + empty CLI state), dan `CommandPalette` (`Cmd/Ctrl+K`).

@@ -1,0 +1,148 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --vk-bg-canvas: #0b0e11;
+  --vk-bg-panel: #11151b;
+  --vk-bg-elevated: #171c24;
+  --vk-bg-hover: #1d2430;
+  --vk-bg-input: #0e1217;
+
+  /* Borders */
+  --vk-border: #252e3c;
+  --vk-border-strong: #364357;
+
+  /* Text */
+  --vk-text-primary: #e6edf3;
+  --vk-text-secondary: #9ba6b4;
+  --vk-text-muted: #768394;
+
+  /* Brand Accent (Signal Teal) */
+  --vk-accent: #2dd4bf;
+  --vk-accent-fg: #042f2e;
+  --vk-accent-subtle: rgba(45, 212, 191, 0.12);
+
+  /* Semantic Status (always paired with icon/shape + text) */
+  --vk-pass: #22c55e;
+  --vk-pass-bg: rgba(34, 197, 94, 0.12);
+  --vk-pass-border: rgba(34, 197, 94, 0.42);
+
+  --vk-fail: #f87171;
+  --vk-fail-bg: rgba(248, 113, 113, 0.13);
+  --vk-fail-border: rgba(248, 113, 113, 0.45);
+
+  --vk-pending: #fbbf24;
+  --vk-pending-bg: rgba(251, 191, 36, 0.13);
+  --vk-pending-border: rgba(251, 191, 36, 0.45);
+
+  --vk-recovery: #38bdf8;
+  --vk-recovery-bg: rgba(56, 189, 248, 0.12);
+  --vk-recovery-border: rgba(56, 189, 248, 0.42);
+
+  --vk-skipped: #94a3b8;
+  --vk-skipped-bg: rgba(148, 163, 184, 0.1);
+  --vk-skipped-border: rgba(148, 163, 184, 0.35);
+
+  /* AAA Role Accents */
+  --vk-role-arrange: #818cf8;
+  --vk-role-act: #38bdf8;
+  --vk-role-assert: #2dd4bf;
+
+  /* Diff Colors */
+  --vk-diff-del-bg: rgba(248, 113, 113, 0.14);
+  --vk-diff-del-char: rgba(248, 113, 113, 0.34);
+  --vk-diff-add-bg: rgba(34, 197, 94, 0.14);
+  --vk-diff-add-char: rgba(34, 197, 94, 0.34);
+
+  /* Grid */
+  --vk-grid-dot: #1f2733;
+
+  /* Shadows (minimal, functional) */
+  --vk-shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --vk-bg-canvas: #f6f7f4;
+  --vk-bg-panel: #ffffff;
+  --vk-bg-elevated: #efefe9;
+  --vk-bg-hover: #e6e7e0;
+  --vk-bg-input: #fafaf7;
+
+  /* Borders */
+  --vk-border: #d6d9d2;
+  --vk-border-strong: #b4bac0;
+
+  /* Text */
+  --vk-text-primary: #14191f;
+  --vk-text-secondary: #434c56;
+  --vk-text-muted: #5e6873;
+
+  /* Brand Accent (Signal Teal) */
+  --vk-accent: #0d9488;
+  --vk-accent-fg: #ffffff;
+  --vk-accent-subtle: rgba(13, 148, 136, 0.1);
+
+  /* Semantic Status */
+  --vk-pass: #15803d;
+  --vk-pass-bg: rgba(21, 128, 61, 0.1);
+  --vk-pass-border: rgba(21, 128, 61, 0.38);
+
+  --vk-fail: #dc2626;
+  --vk-fail-bg: rgba(220, 38, 38, 0.09);
+  --vk-fail-border: rgba(220, 38, 38, 0.38);
+
+  --vk-pending: #b45309;
+  --vk-pending-bg: rgba(180, 83, 9, 0.1);
+  --vk-pending-border: rgba(180, 83, 9, 0.38);
+
+  --vk-recovery: #0369a1;
+  --vk-recovery-bg: rgba(3, 105, 161, 0.1);
+  --vk-recovery-border: rgba(3, 105, 161, 0.35);
+
+  --vk-skipped: #475569;
+  --vk-skipped-bg: rgba(71, 85, 105, 0.09);
+  --vk-skipped-border: rgba(71, 85, 105, 0.32);
+
+  /* AAA Role Accents */
+  --vk-role-arrange: #4f46e5;
+  --vk-role-act: #0284c7;
+  --vk-role-assert: #0d9488;
+
+  /* Diff Colors */
+  --vk-diff-del-bg: rgba(220, 38, 38, 0.1);
+  --vk-diff-del-char: rgba(220, 38, 38, 0.25);
+  --vk-diff-add-bg: rgba(21, 128, 61, 0.1);
+  --vk-diff-add-char: rgba(21, 128, 61, 0.25);
+
+  /* Grid */
+  --vk-grid-dot: #d6d9d2;
+
+  /* Shadows */
+  --vk-shadow-popover: 0 8px 24px rgba(20, 25, 31, 0.12);
+}
+
+:root {
+  /* Typography */
+  --vk-font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --vk-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing scale (4/8px) */
+  --vk-sp-1: 4px;
+  --vk-sp-2: 8px;
+  --vk-sp-3: 12px;
+  --vk-sp-4: 16px;
+  --vk-sp-6: 24px;
+
+  /* Radius */
+  --vk-radius-sm: 4px;
+  --vk-radius-md: 6px;
+
+  /* Z-index layers */
+  --vk-z-canvas-controls: 10;
+  --vk-z-header: 20;
+  --vk-z-palette: 50;
+}
