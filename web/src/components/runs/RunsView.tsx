@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -10,8 +10,9 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
+import { api } from '../../api';
 import { formatDuration, formatRelativeTime } from '../../lib/cronHuman';
-import type { FlowRunResult, StoredRunSummary } from '../../types';
+import type { FlowMetrics, FlowRunResult, StoredRunSummary } from '../../types';
 import { AlertTimeline } from './AlertTimeline';
 import { DiffViewer } from './DiffViewer';
 import { ResponseViewer } from './ResponseViewer';
@@ -42,6 +43,27 @@ export function RunsView({
   const [statusFilter, setStatusFilter] = useState<'all' | 'PASSED' | 'FAILED'>('all');
   const [rangeFilter, setRangeFilter] = useState<'all' | '1h' | '24h'>('all');
   const [openNodeIds, setOpenNodeIds] = useState<Record<string, boolean>>({});
+  const [metricsHours, setMetricsHours] = useState<24 | 168 | 720>(24);
+  const [metrics, setMetrics] = useState<FlowMetrics | null>(null);
+
+  useEffect(() => {
+    if (!flowId) {
+      setMetrics(null);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .getMetrics(flowId, metricsHours)
+      .then((res) => {
+        if (!cancelled) setMetrics(res);
+      })
+      .catch(() => {
+        if (!cancelled) setMetrics(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [flowId, metricsHours, runs.length]);
 
   const filteredRuns = useMemo(() => {
     const now = Date.now();
@@ -167,7 +189,85 @@ export function RunsView({
     : 1;
 
   return (
-    <div className="flex flex-1 overflow-hidden">
+    <div className="flex flex-1 flex-col overflow-hidden">
+      {metrics && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-[12px]"
+          style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: 'var(--text-muted)' }}>Uptime</span>
+              <span
+                className="font-mono font-semibold tabular-nums"
+                style={{
+                  color:
+                    metrics.uptime_pct === null
+                      ? 'var(--text-muted)'
+                      : metrics.uptime_pct >= 99
+                        ? 'var(--pass-strong)'
+                        : metrics.uptime_pct >= 90
+                          ? 'var(--pending-strong)'
+                          : 'var(--fail-strong)',
+                }}
+              >
+                {metrics.uptime_pct !== null ? `${metrics.uptime_pct.toFixed(1)}%` : '—'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: 'var(--text-muted)' }}>Total runs</span>
+              <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+                {metrics.total_runs}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: 'var(--text-muted)' }}>p50</span>
+              <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+                {metrics.p50_ms !== null ? `${metrics.p50_ms} ms` : '—'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: 'var(--text-muted)' }}>p95</span>
+              <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+                {metrics.p95_ms !== null ? `${metrics.p95_ms} ms` : '—'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span style={{ color: 'var(--text-muted)' }}>Avg</span>
+              <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+                {metrics.avg_ms !== null ? `${metrics.avg_ms} ms` : '—'}
+              </span>
+            </div>
+          </div>
+          <div
+            className="inline-flex p-0.5 text-[11px]"
+            style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-control)' }}
+          >
+            {(
+              [
+                { hours: 24, label: '24h' },
+                { hours: 168, label: '7d' },
+                { hours: 720, label: '30d' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.hours}
+                type="button"
+                onClick={() => setMetricsHours(opt.hours)}
+                className="px-2 py-0.5 font-medium"
+                style={{
+                  background: metricsHours === opt.hours ? 'var(--surface-1)' : 'transparent',
+                  color: metricsHours === opt.hours ? 'var(--text)' : 'var(--text-muted)',
+                  borderRadius: 'var(--radius-chip)',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex flex-1 overflow-hidden">
       {/* Left Run List */}
       <div
         className="flex w-80 shrink-0 flex-col border-r"
@@ -443,6 +543,7 @@ export function RunsView({
             </div>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

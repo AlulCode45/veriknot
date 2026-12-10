@@ -1,5 +1,7 @@
 import type {
+  FlowMetrics,
   FlowRunResult,
+  RunEvent,
   StoredAlertChannel,
   StoredAlertRule,
   StoredEnvironment,
@@ -88,4 +90,57 @@ export const api = {
     requestJson<{ deleted: boolean }>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  getMetrics: (flowId: string, hours = 24) =>
+    requestJson<FlowMetrics>(`/api/v1/flows/${encodeURIComponent(flowId)}/metrics?hours=${hours}`),
+  streamFlowRun: (
+    flowId: string,
+    handlers: {
+      onEvent: (event: RunEvent) => void;
+      onError: (message: string) => void;
+      onDone: () => void;
+    }
+  ): (() => void) => {
+    const es = new EventSource(`/api/v1/flows/${encodeURIComponent(flowId)}/run/stream`);
+    let finished = false;
+
+    es.onmessage = (msg) => {
+      try {
+        const parsed = JSON.parse(msg.data) as RunEvent;
+        handlers.onEvent(parsed);
+        if (parsed.type === 'run_finished') {
+          finished = true;
+          es.close();
+          handlers.onDone();
+        }
+      } catch (err) {
+        handlers.onError(String(err));
+      }
+    };
+
+    es.addEventListener('run_error', (evt) => {
+      finished = true;
+      es.close();
+      try {
+        const data = JSON.parse((evt as MessageEvent).data) as { message?: string };
+        handlers.onError(data.message ?? 'Run stream failed');
+      } catch {
+        handlers.onError('Run stream failed');
+      }
+    });
+
+    es.onerror = () => {
+      if (!finished) {
+        finished = true;
+        es.close();
+        handlers.onError('Stream connection lost');
+      }
+    };
+
+    return () => {
+      if (!finished) {
+        finished = true;
+        es.close();
+      }
+    };
+  },
 };

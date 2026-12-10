@@ -19,6 +19,8 @@ veriknot/
 │   └── veriknot-cli/           # Binary entry point `veriknot` (`serve`, `run`, `validate`) + seed flow
 ├── web/                        # React 19 + TypeScript + Vite + Tailwind v4 + @xyflow/react
 ├── examples/                   # Contoh file `.veriknot.yaml` siap jalan
+├── Dockerfile                  # Multi-stage Docker build (Node 22 + Rust -> Debian slim)
+├── .github/workflows/ci.yml    # GitHub Actions CI (tsc/vite + clippy + cargo test)
 └── docs/                       # Dokumentasi teknis developer
 ```
 
@@ -34,19 +36,23 @@ veriknot/
    │  ├─ Cek sintaks regex di semua assertions
    │  └─ Kahn's Algorithm [dag.rs] -> Topological Order (tolak cycle & unknown node)
    │
-   ▼ FlowExecutor::execute() [crates/veriknot-runners/src/executor.rs]
+   ▼ FlowExecutor::execute_with_events() [crates/veriknot-runners/src/executor.rs]
+      ├─ Emit RunEvent::RunStarted (opsional via UnboundedSender untuk SSE)
       ├─ Buat ExecutionContext (env, secrets, vars, node_outputs)
       ├─ Loop tiap node sesuai Topological Order:
       │   ├─ Cek reachability via incoming edges & active_ports (pass / fail / always)
-      │   │   └─ Jika tidak terjangkau -> status: Skipped
+      │   │   └─ Jika tidak terjangkau -> status: Skipped (emit NodeFinished)
+      │   ├─ Emit RunEvent::NodeStarted
       │   ├─ execute_node_with_retry() (max_retries + exponential backoff_ms)
       │   │   ├─ "arrange": set ctx.vars dengan interpolasi {{...}}
       │   │   ├─ "http_act": HttpActRunner [http.rs] -> reqwest + batas 256 KB body
+      │   │   ├─ "cli_act": CliActRunner [cli.rs] -> tokio::process + batas 256 KB stdout/stderr
       │   │   └─ "assert": evaluasi rules terhadap target_node atau last_node_id
       │   ├─ extract_values() [extract.rs] -> simpan ke ctx.extracted[node_id]
       │   ├─ evaluate_assertion() [assertions.rs] -> hasilkan Vec<AssertionOutcome>
-      │   └─ ctx.redact_output() [context.rs] -> sensor semua secret & sensitive headers
-      └─ Kembalikan FlowRunResult (Passed jika semua node yang jalan lulus; Failed jika ada Failed/Error)
+      │   ├─ ctx.redact_output() [context.rs] -> sensor semua secret & sensitive headers
+      │   └─ Emit RunEvent::NodeFinished
+      └─ Emit RunEvent::RunFinished & kembalikan FlowRunResult
 ```
 
 ---

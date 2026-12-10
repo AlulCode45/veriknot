@@ -14,7 +14,9 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 | `GET` | `/api/v1/flows/{id}` | Detail satu flow beserta `dsl_yaml`. |
 | `DELETE` | `/api/v1/flows/{id}` | Hapus flow beserta riwayat run-nya. |
 | `POST` | `/api/v1/flows/{id}/run` | Eksekusi manual via `Scheduler` (`trigger_type = "manual"`); mengembalikan `FlowRunResult` (`409 Conflict` jika sedang berjalan dengan `skip_if_running`). |
+| `GET` | `/api/v1/flows/{id}/run/stream` | Server-Sent Events (SSE) live per-node progress (`run_started`, `node_started`, `node_finished`, `run_finished`, atau event `run_error`). |
 | `GET` | `/api/v1/flows/{id}/runs?limit=20` | Daftar riwayat eksekusi flow (`limit` 1..200). |
+| `GET` | `/api/v1/flows/{id}/metrics?hours=24` | Metrik observabilitas flow dalam window waktu (`hours` 1..2160): `uptime_pct`, `total_runs`, `passed_runs`, `failed_runs`, `p50_ms`, `p95_ms`, dan `avg_ms`. |
 | `GET` | `/api/v1/runs/{run_id}` | Detail lengkap `FlowRunResult` termasuk assertion outcomes (`expected` vs `actual`) dan payload ter-redaksi. |
 | `GET` | `/api/v1/alerts/channels` | Daftar channel alert tersimpan. |
 | `POST` | `/api/v1/alerts/channels` | Simpan/update channel (`id`, `name`, `channel_type`, `config_json`, `enabled`). |

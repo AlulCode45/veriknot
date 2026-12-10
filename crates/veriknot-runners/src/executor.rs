@@ -5,10 +5,12 @@ use anyhow::Result;
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 use veriknot_core::{
     evaluate_assertion, extract_values, validate_flow, AssertionOutcome, ExecutionContext,
-    FlowRunResult, FlowSpec, NodeExecutionResult, NodeOutput, NodeSpec, RetryPolicy, RunStatus,
+    FlowRunResult, FlowSpec, NodeExecutionResult, NodeOutput, NodeSpec, RetryPolicy, RunEvent,
+    RunStatus,
 };
 
 /// Orchestrates execution of a `FlowSpec` DAG using registered `NodeRunner`s.
@@ -43,9 +45,30 @@ impl FlowExecutor {
         env: HashMap<String, String>,
         secrets: HashMap<String, String>,
     ) -> Result<FlowRunResult> {
+        self.execute_with_events(flow, env, secrets, None).await
+    }
+
+    pub async fn execute_with_events(
+        &self,
+        flow: &FlowSpec,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+        tx: Option<UnboundedSender<RunEvent>>,
+    ) -> Result<FlowRunResult> {
         let order = validate_flow(flow)?;
+        let run_id = Uuid::new_v4().to_string();
         let started_at = Utc::now();
         let run_start = Instant::now();
+        let total_nodes = order.len();
+
+        if let Some(sender) = &tx {
+            let _ = sender.send(RunEvent::RunStarted {
+                run_id: run_id.clone(),
+                flow_id: flow.id.clone(),
+                total_nodes,
+                started_at,
+            });
+        }
 
         let node_map: HashMap<&str, &NodeSpec> =
             flow.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
@@ -64,7 +87,7 @@ impl FlowExecutor {
         let mut active_ports: HashSet<(String, String)> = HashSet::new();
         let mut any_failed = false;
 
-        for node_id in &order {
+        for (index, node_id) in order.iter().enumerate() {
             let node = node_map[node_id.as_str()];
             let reachable = match incoming_edges.get(node_id.as_str()) {
                 None => true,
@@ -76,7 +99,7 @@ impl FlowExecutor {
 
             if !reachable {
                 node_statuses.insert(node_id.clone(), RunStatus::Skipped);
-                node_results.push(NodeExecutionResult {
+                let res = NodeExecutionResult {
                     node_id: node_id.clone(),
                     node_type: node.node_type.clone(),
                     status: RunStatus::Skipped,
@@ -86,8 +109,25 @@ impl FlowExecutor {
                     extracted: HashMap::new(),
                     assertions: Vec::new(),
                     error: None,
-                });
+                };
+                if let Some(sender) = &tx {
+                    let _ = sender.send(RunEvent::NodeFinished {
+                        run_id: run_id.clone(),
+                        result: Box::new(res.clone()),
+                    });
+                }
+                node_results.push(res);
                 continue;
+            }
+
+            if let Some(sender) = &tx {
+                let _ = sender.send(RunEvent::NodeStarted {
+                    run_id: run_id.clone(),
+                    node_id: node_id.clone(),
+                    node_type: node.node_type.clone(),
+                    index,
+                    total_nodes,
+                });
             }
 
             let res = self.execute_node_with_retry(node, &mut ctx, &retry_policy).await;
@@ -109,6 +149,12 @@ impl FlowExecutor {
                 RunStatus::Skipped => {}
             }
 
+            if let Some(sender) = &tx {
+                let _ = sender.send(RunEvent::NodeFinished {
+                    run_id: run_id.clone(),
+                    result: Box::new(res.clone()),
+                });
+            }
             node_results.push(res);
         }
 
@@ -120,15 +166,21 @@ impl FlowExecutor {
             RunStatus::Passed
         };
 
-        Ok(FlowRunResult {
-            run_id: Uuid::new_v4().to_string(),
+        let result = FlowRunResult {
+            run_id,
             flow_id: flow.id.clone(),
             status: flow_status,
             duration_ms,
             started_at,
             finished_at,
             nodes: node_results,
-        })
+        };
+        if let Some(sender) = &tx {
+            let _ = sender.send(RunEvent::RunFinished {
+                result: result.clone(),
+            });
+        }
+        Ok(result)
     }
 
     async fn execute_node_with_retry(

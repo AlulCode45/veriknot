@@ -243,3 +243,29 @@ pub struct FlowRunResult {
     pub finished_at: DateTime<Utc>,
     pub nodes: Vec<NodeExecutionResult>,
 }
+
+/// Live execution event emitted during a flow run (e.g., over SSE).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunEvent {
+    RunStarted {
+        run_id: String,
+        flow_id: String,
+        total_nodes: usize,
+        started_at: DateTime<Utc>,
+    },
+    NodeStarted {
+        run_id: String,
+        node_id: String,
+        node_type: String,
+        index: usize,
+        total_nodes: usize,
+    },
+    NodeFinished {
+        run_id: String,
+        result: Box<NodeExecutionResult>,
+    },
+    RunFinished {
+        result: FlowRunResult,
+    },
+}

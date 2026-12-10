@@ -112,6 +112,7 @@ function StudioInner() {
   const [canvasRunOverlay, setCanvasRunOverlay] = useState<FlowRunResult | null>(null);
   const [viewingHistoricalRun, setViewingHistoricalRun] = useState(false);
   const [running, setRunning] = useState(false);
+  const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
 
   const [lastStatusByFlow, setLastStatusByFlow] = useState<Record<string, RunStatus>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -435,6 +436,7 @@ function StudioInner() {
     const g = flowSpecToGraph(parsedSpec, canvasRunOverlay, {
       readOnly: viewingHistoricalRun,
       running,
+      runningNodeId,
       onAddFromPort: (sourceNodeId, port) =>
         setPickerTarget({ kind: 'port', sourceNodeId, port }),
       onDuplicateNode: handleDuplicateNode,
@@ -460,6 +462,7 @@ function StudioInner() {
     canvasRunOverlay,
     viewingHistoricalRun,
     running,
+    runningNodeId,
     handleDeleteEdge,
     handleDeleteNode,
     handleDuplicateNode,
@@ -534,9 +537,11 @@ function StudioInner() {
         return;
       }
       setRunning(true);
+      setRunningNodeId(null);
       setViewingHistoricalRun(false);
-      try {
-        const res = await api.runFlow(targetId);
+
+      const finishWithResult = async (res: FlowRunResult) => {
+        setRunningNodeId(null);
         setCanvasRunOverlay(res);
         setSelectedRun(res);
         setLastStatusByFlow((prev) => ({ ...prev, [targetId]: res.status }));
@@ -547,9 +552,73 @@ function StudioInner() {
             ? `Run passed in ${res.duration_ms} ms`
             : `Run failed in ${res.duration_ms} ms`
         );
+        setRunning(false);
+      };
+
+      if (typeof EventSource !== 'undefined') {
+        let sawEvent = false;
+        api.streamFlowRun(targetId, {
+          onEvent: (ev) => {
+            sawEvent = true;
+            if (ev.type === 'run_started') {
+              setCanvasRunOverlay({
+                run_id: ev.run_id,
+                flow_id: ev.flow_id,
+                status: 'PASSED',
+                duration_ms: 0,
+                started_at: ev.started_at,
+                finished_at: ev.started_at,
+                nodes: [],
+              });
+            } else if (ev.type === 'node_started') {
+              setRunningNodeId(ev.node_id);
+            } else if (ev.type === 'node_finished') {
+              setRunningNodeId((curr) => (curr === ev.result.node_id ? null : curr));
+              setCanvasRunOverlay((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      nodes: [
+                        ...prev.nodes.filter((n) => n.node_id !== ev.result.node_id),
+                        ev.result,
+                      ],
+                    }
+                  : prev
+              );
+            } else if (ev.type === 'run_finished') {
+              void finishWithResult(ev.result);
+            }
+          },
+          onError: async (message) => {
+            if (!sawEvent) {
+              // Fallback to synchronous POST /run if SSE failed to connect
+              try {
+                const res = await api.runFlow(targetId);
+                await finishWithResult(res);
+                return;
+              } catch (err) {
+                pushToast(
+                  'error',
+                  `Run error: ${err instanceof Error ? err.message : String(err)}`
+                );
+              }
+            } else {
+              pushToast('error', `Run error: ${message}`);
+            }
+            setRunningNodeId(null);
+            setRunning(false);
+          },
+          onDone: () => {},
+        });
+        return;
+      }
+
+      try {
+        const res = await api.runFlow(targetId);
+        await finishWithResult(res);
       } catch (err) {
         pushToast('error', `Run error: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
+        setRunningNodeId(null);
         setRunning(false);
       }
     },

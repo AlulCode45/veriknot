@@ -2,7 +2,10 @@ use anyhow::Result;
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     routing::{delete, get, post},
     Json, Router,
 };
@@ -10,11 +13,13 @@ use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
+use tokio_stream::wrappers::UnboundedReceiverStream;
 use tower_http::cors::CorsLayer;
-use veriknot_core::{parse_flow_yaml, validate_flow};
+use veriknot_core::{parse_flow_yaml, validate_flow, RunEvent};
 use veriknot_scheduler::Scheduler;
 use veriknot_storage::Storage;
 
@@ -47,6 +52,16 @@ struct ListRunsQuery {
 
 fn default_limit() -> i64 {
     20
+}
+
+#[derive(Debug, Deserialize)]
+struct MetricsQuery {
+    #[serde(default = "default_hours")]
+    hours: i64,
+}
+
+fn default_hours() -> i64 {
+    24
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +170,78 @@ async fn run_flow(
             format!("Flow '{id}' is already running (overlap_policy=skip_if_running)"),
         ))?;
     Ok(Json(serde_json::to_value(res).unwrap()))
+}
+
+async fn run_flow_stream(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Sse<axum::response::sse::KeepAliveStream<UnboundedReceiverStream<Result<Event, Infallible>>>> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<Event, Infallible>>();
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<RunEvent>();
+
+    let forward_tx = tx.clone();
+    let forward_handle = tokio::spawn(async move {
+        let mut finished_event: Option<RunEvent> = None;
+        while let Some(ev) = ev_rx.recv().await {
+            if matches!(ev, RunEvent::RunFinished { .. }) {
+                finished_event = Some(ev);
+                continue;
+            }
+            if let Ok(data) = serde_json::to_string(&ev) {
+                if forward_tx.send(Ok(Event::default().data(data))).is_err() {
+                    break;
+                }
+            }
+        }
+        finished_event
+    });
+
+    tokio::spawn(async move {
+        let res = state
+            .scheduler
+            .run_once_for_flow_with_events(
+                &id,
+                "manual",
+                HashMap::new(),
+                HashMap::new(),
+                Some(ev_tx),
+            )
+            .await;
+        let finished_event = forward_handle.await.ok().flatten();
+        match res {
+            Ok(Some(_)) => {
+                if let Some(ev) = finished_event {
+                    if let Ok(data) = serde_json::to_string(&ev) {
+                        let _ = tx.send(Ok(Event::default().data(data)));
+                    }
+                }
+            }
+            Ok(None) => {
+                let msg =
+                    json!({ "message": format!("Flow '{id}' is already running") }).to_string();
+                let _ = tx.send(Ok(Event::default().event("run_error").data(msg)));
+            }
+            Err(err) => {
+                let msg = json!({ "message": err.to_string() }).to_string();
+                let _ = tx.send(Ok(Event::default().event("run_error").data(msg)));
+            }
+        }
+    });
+
+    Sse::new(UnboundedReceiverStream::new(rx)).keep_alive(KeepAlive::default())
+}
+
+async fn get_flow_metrics(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<MetricsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let metrics = state
+        .storage
+        .get_flow_metrics(&id, q.hours.clamp(1, 24 * 90))
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(metrics).unwrap()))
 }
 
 async fn list_runs(
@@ -323,7 +410,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/flows", get(list_flows).post(save_flow))
         .route("/api/v1/flows/{id}", get(get_flow).delete(delete_flow))
         .route("/api/v1/flows/{id}/run", post(run_flow))
+        .route("/api/v1/flows/{id}/run/stream", get(run_flow_stream))
         .route("/api/v1/flows/{id}/runs", get(list_runs))
+        .route("/api/v1/flows/{id}/metrics", get(get_flow_metrics))
         .route("/api/v1/runs/{run_id}", get(get_run))
         .route(
             "/api/v1/alerts/channels",
@@ -472,5 +561,32 @@ edges: []
             .unwrap();
         assert_eq!(env_saved["secret_keys"], json!(["API_KEY"]));
         assert!(!env_saved.to_string().contains("super-secret-xyz"));
+
+        // SSE stream run emits run_started, node_started, node_finished, run_finished
+        let sse_body = client
+            .get(format!("{base}/api/v1/flows/ping-flow/run/stream"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(sse_body.contains("\"type\":\"run_started\""));
+        assert!(sse_body.contains("\"type\":\"node_started\""));
+        assert!(sse_body.contains("\"type\":\"node_finished\""));
+        assert!(sse_body.contains("\"type\":\"run_finished\""));
+
+        // Flow metrics reflect both runs (100% uptime over 24h)
+        let metrics: Value = client
+            .get(format!("{base}/api/v1/flows/ping-flow/metrics?hours=24"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(metrics["total_runs"], 2);
+        assert_eq!(metrics["passed_runs"], 2);
+        assert_eq!(metrics["uptime_pct"], 100.0);
     }
 }

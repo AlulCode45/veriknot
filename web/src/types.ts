@@ -148,6 +148,44 @@ export interface StoredAlertChannel {
   created_at: string;
 }
 
+export interface FlowMetrics {
+  flow_id: string;
+  window_hours: number;
+  total_runs: number;
+  passed_runs: number;
+  failed_runs: number;
+  uptime_pct: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  avg_ms: number | null;
+}
+
+export type RunEvent =
+  | {
+      type: 'run_started';
+      run_id: string;
+      flow_id: string;
+      total_nodes: number;
+      started_at: string;
+    }
+  | {
+      type: 'node_started';
+      run_id: string;
+      node_id: string;
+      node_type: string;
+      index: number;
+      total_nodes: number;
+    }
+  | {
+      type: 'node_finished';
+      run_id: string;
+      result: NodeExecutionResult;
+    }
+  | {
+      type: 'run_finished';
+      result: FlowRunResult;
+    };
+
 export interface StoredAlertRule {
   id: string;
   flow_id: string;

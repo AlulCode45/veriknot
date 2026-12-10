@@ -42,3 +42,8 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
   - `veriknot-notify`: `SlackNotifier` dan `EmailNotifier` (async SMTP via `lettre`).
   - `veriknot-scheduler` & `veriknot-server`: Resolusi environment default saat run dan endpoint `/api/v1/environments` + `/api/v1/alerts/rules` CRUD.
   - `web/`: Tab Settings lengkap dengan `EnvironmentsSection` dan `AlertsSection`.
+- **Live SSE Streaming, Metrics, Docker & CI (Langkah 7):**
+  - `veriknot-core`, `veriknot-runners`, `veriknot-scheduler`, `veriknot-server`: `RunEvent` (`run_started`, `node_started`, `node_finished`, `run_finished`) dan endpoint SSE `GET /api/v1/flows/{id}/run/stream`.
+  - `veriknot-storage` & `veriknot-server`: `FlowMetrics` (`uptime_pct`, `total_runs`, `p50_ms`, `p95_ms`, `avg_ms`) dan endpoint `GET /api/v1/flows/{id}/metrics?hours=24`.
+  - `web/`: Live per-node/edge progress streaming di Canvas (`EventSource` + fallback `POST /run`) dan metrics strip (`24h | 7d | 30d`) di `RunsView`.
+  - `Dockerfile`, `.dockerignore`, dan `.github/workflows/ci.yml` (frontend build + `cargo clippy` + `cargo test`).

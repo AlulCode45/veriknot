@@ -114,7 +114,7 @@ edges:
 ## Roadmap
 
 - **Phase 1 — MVP (`v0.1.0`):** Native Rust DAG engine, HTTP/REST runner, Hybrid AAA assertions, SQLite WAL, Cron scheduler, Visual Node Editor + Live Run Viewer, Webhook/Discord/Telegram alerts, `veriknot serve` & `veriknot run`.
-- **Phase 2 (`v0.2.0`):** Bidirectional YAML ↔ Graph editor, CLI Command Runner node, Rhai custom assertions, Encrypted Secrets Vault, Slack & Email alerts, Uptime/p95 Dashboard, Docker image.
+- **Phase 2 (`v0.2.0` — Implemented):** Bidirectional YAML ↔ Graph editor, CLI Command Runner node, Rhai & JSON Schema assertions, Encrypted Secrets Vault, Slack & Email alerts, Live SSE run streaming, Uptime/p50/p95 Metrics, multi-stage `Dockerfile`, and GitHub Actions CI.
 - **Phase 3 (`v0.3.0`):** External test tool adapters (**Pest, Pytest, Jest/Vitest, Go test**), GraphQL & WebSocket runners, Community Flow Templates.
 - **Phase 4 (`v1.0.0` / `v1.x`):** Headless Browser GUI testing (Playwright/CDP + screenshots), gRPC & DB runners, Multi-tenant/RBAC, Load & Stress Testing mode, Distributed Workers, and Official SDKs.
 

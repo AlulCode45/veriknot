@@ -7,6 +7,7 @@ import type { EdgeSpec, FlowRunResult, FlowSpec, NodeSpec } from './types';
 export interface GraphCallbacks {
   readOnly?: boolean;
   running?: boolean;
+  runningNodeId?: string | null;
   onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
   onDuplicateNode?: (nodeId: string) => void;
   onDeleteNode?: (nodeId: string) => void;
@@ -55,7 +56,9 @@ export function flowSpecToGraph(
     data: {
       spec: n,
       runResult: resultMap.get(n.id),
-      isRunning: Boolean(callbacks.running),
+      isRunning: callbacks.runningNodeId
+        ? callbacks.runningNodeId === n.id
+        : Boolean(callbacks.running),
       connectedPorts: connectedByNode.get(n.id) ?? [],
       readOnly: callbacks.readOnly,
       onAddFromPort: callbacks.onAddFromPort,
@@ -76,7 +79,9 @@ export function flowSpecToGraph(
       target: e.to,
       data: {
         source_port: port,
-        isRunning: Boolean(callbacks.running),
+        isRunning: callbacks.runningNodeId
+          ? callbacks.runningNodeId === e.from
+          : Boolean(callbacks.running),
         readOnly: callbacks.readOnly,
         onInsertBetween: callbacks.onInsertBetween,
         onDeleteEdge: callbacks.onDeleteEdge,

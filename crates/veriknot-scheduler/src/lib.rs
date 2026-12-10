@@ -4,10 +4,10 @@ use cron::Schedule;
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::Arc;
-use tokio::sync::{watch, Mutex, Semaphore};
+use tokio::sync::{mpsc::UnboundedSender, watch, Mutex, Semaphore};
 use tracing::{error, info, warn};
 use uuid::Uuid;
-use veriknot_core::{parse_flow_yaml, FlowRunResult, RunStatus};
+use veriknot_core::{parse_flow_yaml, FlowRunResult, RunEvent, RunStatus};
 use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType, AlertPayload};
 use veriknot_runners::FlowExecutor;
 use veriknot_storage::{Storage, StoredAlertEvent};
@@ -60,6 +60,20 @@ impl Scheduler {
         env: HashMap<String, String>,
         secrets: HashMap<String, String>,
     ) -> Result<Option<FlowRunResult>> {
+        self.run_once_for_flow_with_events(flow_id, trigger_type, env, secrets, None)
+            .await
+    }
+
+    /// Execute a flow once while optionally streaming `RunEvent`s over `tx`.
+    /// Returns `Ok(None)` if skipped due to an in-flight run.
+    pub async fn run_once_for_flow_with_events(
+        &self,
+        flow_id: &str,
+        trigger_type: &str,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+        tx: Option<UnboundedSender<RunEvent>>,
+    ) -> Result<Option<FlowRunResult>> {
         let stored = self
             .storage
             .get_flow(flow_id)
@@ -80,7 +94,10 @@ impl Scheduler {
         let (mut merged_env, mut merged_secrets) = self.storage.resolve_default_environment().await?;
         merged_env.extend(env);
         merged_secrets.extend(secrets);
-        let exec_result = self.executor.execute(&spec, merged_env, merged_secrets).await;
+        let exec_result = self
+            .executor
+            .execute_with_events(&spec, merged_env, merged_secrets, tx)
+            .await;
 
         if stored.overlap_policy == "skip_if_running" {
             let mut active = self.running_flows.lock().await;

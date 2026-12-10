@@ -36,6 +36,19 @@ pub struct StoredRunSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlowMetrics {
+    pub flow_id: String,
+    pub window_hours: i64,
+    pub total_runs: usize,
+    pub passed_runs: usize,
+    pub failed_runs: usize,
+    pub uptime_pct: Option<f64>,
+    pub p50_ms: Option<i64>,
+    pub p95_ms: Option<i64>,
+    pub avg_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredAlertChannel {
     pub id: String,
     pub name: String,
@@ -270,6 +283,68 @@ impl Storage {
             .execute(&self.pool)
             .await?;
         Ok(res.rows_affected())
+    }
+
+    pub async fn get_flow_metrics(&self, flow_id: &str, window_hours: i64) -> Result<FlowMetrics> {
+        let hours = window_hours.max(1);
+        let cutoff = Utc::now() - Duration::hours(hours);
+        let rows = sqlx::query(
+            "SELECT status, duration_ms, started_at FROM flow_runs WHERE flow_id = ?1",
+        )
+        .bind(flow_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut total_runs = 0usize;
+        let mut passed_runs = 0usize;
+        let mut failed_runs = 0usize;
+        let mut durations: Vec<i64> = Vec::new();
+
+        for r in rows {
+            let started_raw: String = r.try_get("started_at")?;
+            let started_at = DateTime::parse_from_rfc3339(&started_raw)?.with_timezone(&Utc);
+            if started_at < cutoff {
+                continue;
+            }
+            let status: String = r.try_get("status")?;
+            let duration_ms: i64 = r.try_get("duration_ms")?;
+            total_runs += 1;
+            if status.eq_ignore_ascii_case("PASSED") {
+                passed_runs += 1;
+            } else if status.eq_ignore_ascii_case("FAILED") || status.eq_ignore_ascii_case("ERROR")
+            {
+                failed_runs += 1;
+            }
+            durations.push(duration_ms.max(0));
+        }
+
+        durations.sort_unstable();
+
+        let (uptime_pct, p50_ms, p95_ms, avg_ms) = if total_runs == 0 {
+            (None, None, None, None)
+        } else {
+            let uptime = ((passed_runs as f64 / total_runs as f64) * 1000.0).round() / 10.0;
+            let sum: i64 = durations.iter().sum();
+            let avg = (sum as f64 / total_runs as f64).round() as i64;
+            (
+                Some(uptime),
+                Some(percentile_ms(&durations, 0.50)),
+                Some(percentile_ms(&durations, 0.95)),
+                Some(avg),
+            )
+        };
+
+        Ok(FlowMetrics {
+            flow_id: flow_id.to_string(),
+            window_hours: hours,
+            total_runs,
+            passed_runs,
+            failed_runs,
+            uptime_pct,
+            p50_ms,
+            p95_ms,
+            avg_ms,
+        })
     }
 
     pub async fn upsert_alert_channel(
@@ -624,6 +699,13 @@ fn row_to_alert_channel(r: sqlx::sqlite::SqliteRow) -> Result<StoredAlertChannel
     })
 }
 
+fn percentile_ms(sorted: &[i64], pct: f64) -> i64 {
+    let idx = ((pct * (sorted.len() as f64)).ceil() as usize)
+        .saturating_sub(1)
+        .min(sorted.len() - 1);
+    sorted[idx]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,5 +810,61 @@ edges: []
         assert_eq!(res_vars.get("BASE_URL").unwrap(), "https://api.example.com");
         assert_eq!(res_secrets.get("TOKEN").unwrap(), "secret-token-1");
         assert_eq!(res_secrets.get("DB_PASS").unwrap(), "pg-secret");
+    }
+
+    #[tokio::test]
+    async fn storage_flow_metrics_uptime_and_percentiles() {
+        let storage = Storage::in_memory().await.unwrap();
+        let spec = FlowSpec {
+            schema_version: 1,
+            id: "metrics-flow".into(),
+            name: "Metrics Flow".into(),
+            description: None,
+            schedule: None,
+            retry_policy: None,
+            nodes: vec![],
+            edges: vec![],
+        };
+        storage
+            .upsert_flow(
+                &spec,
+                "schema_version: 1\nid: metrics-flow\nname: Metrics Flow\nnodes: []\n",
+                true,
+            )
+            .await
+            .unwrap();
+
+        let now = Utc::now();
+        let samples = [
+            (RunStatus::Passed, 100u64, 1i64),
+            (RunStatus::Passed, 200u64, 2i64),
+            (RunStatus::Failed, 500u64, 3i64),
+            (RunStatus::Passed, 120u64, 4i64),
+            // Outside 24h window -> excluded
+            (RunStatus::Failed, 9000u64, 48i64),
+        ];
+
+        for (idx, (status, dur, hours_ago)) in samples.into_iter().enumerate() {
+            let ts = now - Duration::hours(hours_ago);
+            let run = FlowRunResult {
+                run_id: format!("run-{idx}"),
+                flow_id: "metrics-flow".into(),
+                status,
+                duration_ms: dur,
+                started_at: ts,
+                finished_at: ts,
+                nodes: vec![],
+            };
+            storage.save_run("cron", &run).await.unwrap();
+        }
+
+        let metrics = storage.get_flow_metrics("metrics-flow", 24).await.unwrap();
+        assert_eq!(metrics.total_runs, 4);
+        assert_eq!(metrics.passed_runs, 3);
+        assert_eq!(metrics.failed_runs, 1);
+        assert_eq!(metrics.uptime_pct, Some(75.0));
+        assert_eq!(metrics.p50_ms, Some(120));
+        assert_eq!(metrics.p95_ms, Some(500));
+        assert_eq!(metrics.avg_ms, Some(230));
     }
 }
