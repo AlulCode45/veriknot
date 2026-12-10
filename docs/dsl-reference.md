@@ -1,0 +1,103 @@
+# VeriKnot DSL Reference (`.veriknot.yaml`)
+
+File `.veriknot.yaml` adalah format deklaratif kanonik (`schema_version: 1`) yang dipakai oleh `veriknot validate`, `veriknot run`, dan nantinya disinkronkan dua arah dengan Visual Node Editor.
+
+---
+
+## 1. Struktur Top-Level (`FlowSpec`)
+
+| Field | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `schema_version` | `u32` | Ya | Saat ini harus `1`. |
+| `id` | `string` | Ya | Identifier unik flow (tidak boleh kosong). |
+| `name` | `string` | Ya | Nama deskriptif flow. |
+| `description` | `string` | Tidak | Penjelasan singkat flow. |
+| `schedule` | `ScheduleSpec` | Tidak | `cron`, `timezone` (default `"UTC"`), `overlap_policy` (default `"skip_if_running"`). |
+| `retry_policy` | `RetryPolicy` | Tidak | `max_retries` (default `0`), `backoff_ms` (default `1000`), `backoff_multiplier` (default `2.0`). |
+| `nodes` | `Vec<NodeSpec>` | Tidak | Daftar node dalam graf. |
+| `edges` | `Vec<EdgeSpec>` | Tidak | Daftar koneksi antar node. |
+
+---
+
+## 2. Node Types (`NodeSpec`)
+
+Setiap node memiliki field `id`, `type`, `name` (opsional), `aaa_role` (`arrange | act | assert | arrange_act | act_assert`), `position: { x, y }`, `config`, `extract`, dan `assertions`.
+
+### 2.1 `arrange`
+Menyiapkan variabel lokal (`ctx.vars`) sebelum node `Act` berjalan.
+```yaml
+- id: arrange_cfg
+  type: arrange
+  aaa_role: arrange
+  config:
+    vars:
+      email: "dev@veriknot.io"
+      target_url: "{{env.BASE_URL}}/health"
+```
+
+### 2.2 `http_act`
+Menjalankan HTTP/REST request menggunakan `HttpActRunner`.
+```yaml
+- id: login
+  type: http_act
+  aaa_role: arrange_act
+  config:
+    method: POST                # Default: GET
+    url: "{{env.BASE_URL}}/api/login"
+    headers:
+      Content-Type: "application/json"
+    body_json:                  # Atau gunakan body_raw: "..."
+      email: "{{vars.email}}"
+      password: "{{secret.PASS}}"
+    timeout_ms: 15000           # Default: 15000
+    follow_redirects: true      # Default: true
+```
+*Catatan:* Response body lebih dari **256 KB** otomatis di-truncate (`truncated: true`).
+
+### 2.3 `assert`
+Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
+
+---
+
+## 3. Interpolasi Template (`{{...}}`)
+
+- `{{env.KEY}}` — Dari environment map / `--env KEY=VALUE`.
+- `{{secret.KEY}}` — Dari secrets map (otomatis di-redact di output).
+- `{{vars.KEY}}` — Dari variabel yang diset node `arrange`.
+- `{{nodes.<id>.extract.<var>}}` — Dari hasil `extract` node sebelumnya.
+- `{{nodes.<id>.status_code}}`, `{{nodes.<id>.body}}`, `{{nodes.<id>.latency_ms}}` — Output langsung node sebelumnya.
+
+---
+
+## 4. Variable Extraction (`extract`)
+
+| `type` | `expr` | Contoh |
+|---|---|---|
+| `jsonpath` | Path dot/bracket | `"$.data.access_token"` |
+| `regex` | Pola regex (ambil group 1 jika ada, atau match penuh) | `'"token":"([^"]+)"'` |
+| `header` | Nama response header (case-insensitive) | `"x-request-id"` |
+| `status_code` | Tidak butuh expr khusus | `""` |
+
+---
+
+## 5. Assertion Evaluators (`assertions`)
+
+| `type` | `target` Default | Opsi & Contoh |
+|---|---|---|
+| `status_code` | `status` | `expect: 200`, `[200, 201]`, atau `"2xx"` |
+| `exact` | `body` | `target: body \| status \| latency \| header.<name>`, `expect: "ok"` |
+| `contains` | `body` | `expect: "admin"` |
+| `regex` | `body` | `pattern: '"role"\s*:\s*"admin"'` (aman dari ReDoS) |
+| `jsonpath` | `body` | `expr: "$.data.id"`, `operator: exists \| eq \| neq \| gt \| lt \| contains \| matches`, `expect: 42` |
+| `latency_ms` | `latency` | `operator: lt \| lte \| gt \| gte \| eq`, `expect: 500` |
+| `header` | `headers` | `target: "header.content-type"`, `operator: exists \| eq \| contains \| matches`, `expect: "application/json"` |
+
+---
+
+## 6. Edge Ports (`edges`)
+
+- `source_port: pass` *(default)* — Aktif jika node asal berstatus `Passed`.
+- `source_port: fail` — Aktif jika node asal berstatus `Failed` atau `Error`.
+- `source_port: always` — Aktif baik saat `Passed`, `Failed`, maupun `Error`.
+
+Node yang tidak memiliki jalur aktif dari edge masuk akan ditandai `Skipped`.

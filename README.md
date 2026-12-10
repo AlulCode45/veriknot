@@ -120,9 +120,20 @@ edges:
 
 ---
 
+## Documentation
+
+- [Documentation Index](docs/README.md) — Daftar lengkap panduan developer
+- [Architecture Guide](docs/architecture.md) — Struktur Cargo workspace, `web/`, & alur DAG engine
+- [DSL Reference (`.veriknot.yaml`)](docs/dsl-reference.md) — Spesifikasi node, assertions, extract, & interpolasi
+- [CLI Reference](docs/cli-reference.md) — Panduan `veriknot validate`, `veriknot run`, & `veriknot serve`
+- [Extending Runners](docs/extending-runners.md) — Cara menambah `NodeRunner` & evaluator assertion baru
+- [Changelog](CHANGELOG.md) — Riwayat perubahan fitur
+
+---
+
 ## Contributing & Support
 
-VeriKnot is open-source under the **[MIT License](LICENSE)**. Contributions, bug reports, and feature ideas are warmly welcomed!
+VeriKnot is open-source under the **[MIT License](LICENSE)**. Contributions, bug reports, and feature ideas are warmly welcomed! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and guidelines.
 
 If VeriKnot helps you monitor your systems and saves you time, consider supporting its ongoing development:
 - **GitHub Sponsors / Donations:** *(Coming soon — links will be added upon first release)*
