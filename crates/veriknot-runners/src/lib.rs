@@ -29,6 +29,12 @@ pub trait NodeRunner: Send + Sync {
     async fn execute(&self, node: &NodeSpec, ctx: &ExecutionContext) -> Result<NodeOutput>;
 }
 
+/// Resolves a referenced flow by ID for `subflow` node execution.
+#[async_trait]
+pub trait FlowResolver: Send + Sync {
+    async fn resolve_flow(&self, flow_id: &str) -> Result<Option<veriknot_core::FlowSpec>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -886,5 +892,211 @@ edges:
         assert_eq!(res.status, RunStatus::Passed);
         assert_eq!(res.assertions.len(), 2);
         assert!(res.assertions.iter().all(|a| a.passed));
+    }
+
+    #[tokio::test]
+    async fn paket_b_traceparent_delay_subflow_and_browser_diagnostics() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as WsMsg;
+
+        // 1. OTel traceparent + x-veriknot-synthetic + delay + subflow
+        let base_url = spawn_mock_server().await;
+
+        struct MapResolver(HashMap<String, veriknot_core::FlowSpec>);
+        #[async_trait::async_trait]
+        impl FlowResolver for MapResolver {
+            async fn resolve_flow(&self, flow_id: &str) -> Result<Option<veriknot_core::FlowSpec>> {
+                Ok(self.0.get(flow_id).cloned())
+            }
+        }
+
+        let login_flow = parse_flow_yaml(&format!(
+            r#"
+schema_version: 1
+id: auth-subflow
+name: "Auth Subflow"
+nodes:
+  - id: do_login
+    type: http_act
+    config:
+      method: POST
+      url: "{base_url}/api/login"
+    extract:
+      token:
+        type: jsonpath
+        expr: "$.data.access_token"
+    assertions:
+      - type: status_code
+        expect: 200
+edges: []
+"#
+        ))
+        .unwrap();
+
+        let cyclic_flow = parse_flow_yaml(
+            r#"
+schema_version: 1
+id: cyclic-parent
+name: "Cyclic"
+nodes:
+  - id: call_self
+    type: subflow
+    config:
+      flow_id: "cyclic-parent"
+edges: []
+"#,
+        )
+        .unwrap();
+
+        let mut map = HashMap::new();
+        map.insert("auth-subflow".to_string(), login_flow);
+        map.insert("cyclic-parent".to_string(), cyclic_flow.clone());
+
+        let executor = FlowExecutor::new().with_resolver(Arc::new(MapResolver(map)));
+
+        let parent_flow = parse_flow_yaml(&format!(
+            r#"
+schema_version: 1
+id: parent-flow
+name: "Parent Flow"
+nodes:
+  - id: auth
+    type: subflow
+    config:
+      flow_id: "auth-subflow"
+  - id: wait_step
+    type: delay
+    config:
+      duration_ms: 5
+  - id: me
+    type: http_act
+    config:
+      method: GET
+      url: "{base_url}/api/me"
+      headers:
+        Authorization: "Bearer {{{{nodes.auth.extract.token}}}}"
+    assertions:
+      - type: status_code
+        expect: 200
+edges:
+  - from: auth
+    source_port: pass
+    to: wait_step
+  - from: wait_step
+    source_port: pass
+    to: me
+"#
+        ))
+        .unwrap();
+
+        let res = executor
+            .execute(&parent_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Passed);
+        let trace_id = res.trace_id.as_deref().expect("trace_id should be generated");
+        assert_eq!(trace_id.len(), 32);
+
+        let me_headers = &res.nodes[2].output.as_ref().unwrap().request_headers;
+        let tp = me_headers.get("traceparent").expect("traceparent injected");
+        assert!(tp.starts_with(&format!("00-{trace_id}-")));
+        assert_eq!(
+            me_headers.get("x-veriknot-synthetic").map(String::as_str),
+            Some("true")
+        );
+
+        // Cycle rejection on subflow
+        let cyc_res = executor
+            .execute(&cyclic_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(cyc_res.status, RunStatus::Failed);
+        assert!(cyc_res.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("cycle"));
+
+        // 2. Browser CDP console_errors & failed_requests capture
+        let cdp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cdp_addr = cdp_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((stream, _)) = cdp_listener.accept().await {
+                if let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await {
+                    while let Some(Ok(WsMsg::Text(txt))) = ws.next().await {
+                        let req: Value = serde_json::from_str(&txt).unwrap_or_default();
+                        let id = req.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+                        if method == "Page.navigate" {
+                            // Emit console error and 500 network response before replying
+                            let _ = ws
+                                .send(WsMsg::Text(
+                                    json!({
+                                        "method": "Runtime.consoleAPICalled",
+                                        "params": {
+                                            "type": "error",
+                                            "args": [{ "value": "Uncaught TypeError: boom" }]
+                                        }
+                                    })
+                                    .to_string()
+                                    .into(),
+                                ))
+                                .await;
+                            let _ = ws
+                                .send(WsMsg::Text(
+                                    json!({
+                                        "method": "Network.responseReceived",
+                                        "params": {
+                                            "response": {
+                                                "status": 500,
+                                                "url": "https://app.example.com/api/crash"
+                                            }
+                                        }
+                                    })
+                                    .to_string()
+                                    .into(),
+                                ))
+                                .await;
+                        }
+                        let result = if method == "Runtime.evaluate" {
+                            json!({ "result": { "value": "ok" } })
+                        } else {
+                            json!({})
+                        };
+                        let _ = ws
+                            .send(WsMsg::Text(json!({ "id": id, "result": result }).to_string().into()))
+                            .await;
+                    }
+                }
+            }
+        });
+
+        let browser_flow = parse_flow_yaml(&format!(
+            r#"
+schema_version: 1
+id: browser-diag
+name: "Browser Diag"
+nodes:
+  - id: b1
+    type: browser_act
+    config:
+      cdp_url: "ws://{cdp_addr}/devtools/page/1"
+      url: "https://app.example.com"
+      screenshot: never
+      steps: []
+edges: []
+"#
+        ))
+        .unwrap();
+        let b_res = executor
+            .execute(&browser_flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        let b_out = b_res.nodes[0].output.as_ref().unwrap();
+        assert_eq!(b_out.console_errors, vec!["Uncaught TypeError: boom"]);
+        assert_eq!(
+            b_out.failed_requests,
+            vec!["500 https://app.example.com/api/crash"]
+        );
     }
 }

@@ -6,10 +6,11 @@ use crate::http::HttpActRunner;
 use crate::net::{DnsActRunner, TcpActRunner, TlsActRunner};
 use crate::policy::NetworkPolicy;
 use crate::ws::WsActRunner;
-use crate::NodeRunner;
+use crate::{FlowResolver, NodeRunner};
 use anyhow::Result;
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
@@ -32,6 +33,7 @@ pub struct FlowExecutor {
     tls_runner: TlsActRunner,
     allow_cli_runner: bool,
     policy: NetworkPolicy,
+    resolver: Option<Arc<dyn FlowResolver>>,
 }
 
 impl Default for FlowExecutor {
@@ -63,7 +65,14 @@ impl FlowExecutor {
             tls_runner: TlsActRunner::new(),
             allow_cli_runner,
             policy,
+            resolver: None,
         }
+    }
+
+    /// Attach a `FlowResolver` so `subflow` nodes can resolve and execute referenced flows.
+    pub fn with_resolver(mut self, resolver: Arc<dyn FlowResolver>) -> Self {
+        self.resolver = Some(resolver);
+        self
     }
 
     /// Reject nodes whose target URLs violate the outbound network policy.
@@ -146,6 +155,8 @@ impl FlowExecutor {
             .ok_or_else(|| anyhow::anyhow!("Node '{node_id}' not found in flow '{}'", flow.id))?;
 
         let mut ctx = ExecutionContext::new(env, secrets);
+        ctx.trace_id = Some(Uuid::new_v4().simple().to_string());
+        ctx.flow_id = Some(flow.id.clone());
         for n in &flow.nodes {
             if n.node_type == "arrange" {
                 if let Some(vars) = n.config.get("vars").and_then(|v| v.as_object()) {
@@ -176,7 +187,10 @@ impl FlowExecutor {
         }
 
         let retry_policy = flow.retry_policy.clone().unwrap_or_default();
-        Ok(self.execute_node_with_retry(node, &mut ctx, &retry_policy).await)
+        let visited = HashSet::from([flow.id.clone()]);
+        Ok(self
+            .execute_node_with_retry(node, &mut ctx, &retry_policy, 0, &visited)
+            .await)
     }
 
     pub async fn execute_with_events(
@@ -186,8 +200,27 @@ impl FlowExecutor {
         secrets: HashMap<String, String>,
         tx: Option<UnboundedSender<RunEvent>>,
     ) -> Result<FlowRunResult> {
+        let mut visited = HashSet::new();
+        visited.insert(flow.id.clone());
+        self.execute_with_events_inner(flow, env, secrets, HashMap::new(), None, tx, 0, visited)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_with_events_inner(
+        &self,
+        flow: &FlowSpec,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+        seed_vars: HashMap<String, String>,
+        parent_trace_id: Option<String>,
+        tx: Option<UnboundedSender<RunEvent>>,
+        depth: u8,
+        visited: HashSet<String>,
+    ) -> Result<FlowRunResult> {
         let order = validate_flow(flow)?;
         let run_id = Uuid::new_v4().to_string();
+        let trace_id = parent_trace_id.unwrap_or_else(|| Uuid::new_v4().simple().to_string());
         let started_at = Utc::now();
         let run_start = Instant::now();
         let total_nodes = order.len();
@@ -213,6 +246,9 @@ impl FlowExecutor {
 
         let retry_policy = flow.retry_policy.clone().unwrap_or_default();
         let mut ctx = ExecutionContext::new(env, secrets);
+        ctx.vars.extend(seed_vars);
+        ctx.trace_id = Some(trace_id.clone());
+        ctx.flow_id = Some(flow.id.clone());
         let mut node_results: Vec<NodeExecutionResult> = Vec::with_capacity(order.len());
         let mut node_statuses: HashMap<String, RunStatus> = HashMap::new();
         let mut active_ports: HashSet<(String, String)> = HashSet::new();
@@ -261,7 +297,9 @@ impl FlowExecutor {
                 });
             }
 
-            let res = self.execute_node_with_retry(node, &mut ctx, &retry_policy).await;
+            let res = self
+                .execute_node_with_retry(node, &mut ctx, &retry_policy, depth, &visited)
+                .await;
             let status = res.status;
             if status == RunStatus::Failed || status == RunStatus::Error {
                 any_failed = true;
@@ -305,6 +343,7 @@ impl FlowExecutor {
             started_at,
             finished_at,
             nodes: node_results,
+            trace_id: Some(trace_id),
         };
         if let Some(sender) = &tx {
             let _ = sender.send(RunEvent::RunFinished {
@@ -319,12 +358,16 @@ impl FlowExecutor {
         node: &NodeSpec,
         ctx: &mut ExecutionContext,
         retry: &RetryPolicy,
+        depth: u8,
+        visited: &HashSet<String>,
     ) -> NodeExecutionResult {
         let max_attempts = retry.max_retries.saturating_add(1);
         let mut last_result = None;
 
         for attempt in 1..=max_attempts {
-            let mut result = self.execute_single_attempt(node, ctx, attempt).await;
+            let mut result = self
+                .execute_single_attempt(node, ctx, attempt, depth, visited)
+                .await;
             let passed = result.status == RunStatus::Passed;
             if passed || attempt == max_attempts {
                 if let Some(ref mut out) = result.output {
@@ -353,6 +396,8 @@ impl FlowExecutor {
         node: &NodeSpec,
         ctx: &mut ExecutionContext,
         attempt: u32,
+        depth: u8,
+        visited: &HashSet<String>,
     ) -> NodeExecutionResult {
         let start = Instant::now();
 
@@ -404,6 +449,217 @@ impl FlowExecutor {
                     extracted: HashMap::new(),
                     assertions: Vec::new(),
                     error: None,
+                }
+            }
+            "delay" => {
+                let raw_ms = node
+                    .config
+                    .get("duration_ms")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| ctx.interpolate_str(s).trim().parse().ok()))
+                    })
+                    .unwrap_or(1000)
+                    .min(300_000);
+                tokio::time::sleep(Duration::from_millis(raw_ms)).await;
+                let latency_ms = start.elapsed().as_millis() as u64;
+                NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: RunStatus::Passed,
+                    duration_ms: latency_ms,
+                    attempts: attempt,
+                    output: Some(NodeOutput {
+                        latency_ms,
+                        body: format!("Delayed {raw_ms}ms"),
+                        ..Default::default()
+                    }),
+                    extracted: HashMap::new(),
+                    assertions: Vec::new(),
+                    error: None,
+                }
+            }
+            "subflow" => {
+                const MAX_SUBFLOW_DEPTH: u8 = 5;
+                let raw_flow_id = node
+                    .config
+                    .get("flow_id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| ctx.interpolate_str(s.trim()))
+                    .unwrap_or_default();
+                if raw_flow_id.is_empty() {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some("subflow node requires config.flow_id".into()),
+                    };
+                }
+                if depth >= MAX_SUBFLOW_DEPTH {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(format!(
+                            "Subflow recursion limit ({MAX_SUBFLOW_DEPTH}) exceeded calling '{raw_flow_id}'"
+                        )),
+                    };
+                }
+                if visited.contains(&raw_flow_id) {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(format!("Subflow cycle detected referencing '{raw_flow_id}'")),
+                    };
+                }
+                let Some(ref resolver) = self.resolver else {
+                    return NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some("Subflow resolver is not configured on this executor".into()),
+                    };
+                };
+                let child_flow = match resolver.resolve_flow(&raw_flow_id).await {
+                    Ok(Some(f)) => f,
+                    Ok(None) => {
+                        return NodeExecutionResult {
+                            node_id: node.id.clone(),
+                            node_type: node.node_type.clone(),
+                            status: RunStatus::Error,
+                            duration_ms: start.elapsed().as_millis() as u64,
+                            attempts: attempt,
+                            output: None,
+                            extracted: HashMap::new(),
+                            assertions: Vec::new(),
+                            error: Some(format!("Referenced subflow '{raw_flow_id}' not found")),
+                        };
+                    }
+                    Err(e) => {
+                        return NodeExecutionResult {
+                            node_id: node.id.clone(),
+                            node_type: node.node_type.clone(),
+                            status: RunStatus::Error,
+                            duration_ms: start.elapsed().as_millis() as u64,
+                            attempts: attempt,
+                            output: None,
+                            extracted: HashMap::new(),
+                            assertions: Vec::new(),
+                            error: Some(ctx.redact_str(&e.to_string())),
+                        };
+                    }
+                };
+
+                let mut child_vars = ctx.vars.clone();
+                if let Some(vars_obj) = node.config.get("vars").and_then(|v| v.as_object()) {
+                    for (k, v) in vars_obj {
+                        if let Some(s) = v.as_str() {
+                            child_vars.insert(k.clone(), ctx.interpolate_str(s));
+                        } else {
+                            child_vars.insert(k.clone(), v.to_string());
+                        }
+                    }
+                }
+                let mut next_visited = visited.clone();
+                next_visited.insert(raw_flow_id.clone());
+
+                match Box::pin(self.execute_with_events_inner(
+                    &child_flow,
+                    ctx.env.clone(),
+                    ctx.secrets.clone(),
+                    child_vars,
+                    ctx.trace_id.clone(),
+                    None,
+                    depth + 1,
+                    next_visited,
+                ))
+                .await
+                {
+                    Ok(child_res) => {
+                        let mut extracted = HashMap::new();
+                        for cn in &child_res.nodes {
+                            for (k, v) in &cn.extracted {
+                                extracted.insert(format!("{}.{k}", cn.node_id), v.clone());
+                                extracted.entry(k.clone()).or_insert_with(|| v.clone());
+                            }
+                        }
+                        let summary_json = serde_json::json!({
+                            "flow_id": child_res.flow_id,
+                            "run_id": child_res.run_id,
+                            "status": child_res.status,
+                            "duration_ms": child_res.duration_ms,
+                            "nodes_count": child_res.nodes.len(),
+                        });
+                        let output = NodeOutput {
+                            status_code: Some(if child_res.status == RunStatus::Passed {
+                                200
+                            } else {
+                                500
+                            }),
+                            latency_ms: child_res.duration_ms,
+                            body: serde_json::to_string_pretty(&summary_json).unwrap_or_default(),
+                            body_json: Some(summary_json),
+                            ..Default::default()
+                        };
+                        let assertions: Vec<AssertionOutcome> = node
+                            .assertions
+                            .iter()
+                            .map(|r| evaluate_assertion(&output, r))
+                            .collect();
+                        let assertions_ok = assertions.iter().all(|a| a.passed);
+                        let passed = child_res.status == RunStatus::Passed && assertions_ok;
+                        NodeExecutionResult {
+                            node_id: node.id.clone(),
+                            node_type: node.node_type.clone(),
+                            status: if passed {
+                                RunStatus::Passed
+                            } else {
+                                RunStatus::Failed
+                            },
+                            duration_ms: start.elapsed().as_millis() as u64,
+                            attempts: attempt,
+                            output: Some(output),
+                            extracted,
+                            assertions,
+                            error: if child_res.status == RunStatus::Passed {
+                                None
+                            } else {
+                                Some(format!("Subflow '{raw_flow_id}' did not pass"))
+                            },
+                        }
+                    }
+                    Err(err) => NodeExecutionResult {
+                        node_id: node.id.clone(),
+                        node_type: node.node_type.clone(),
+                        status: RunStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        attempts: attempt,
+                        output: None,
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: Some(ctx.redact_str(&err.to_string())),
+                    },
                 }
             }
             "assert" => {

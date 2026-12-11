@@ -5,6 +5,7 @@ import type {
   FlowTemplate,
   ImportFlowResponse,
   NodeExecutionResult,
+  ObservabilityConfig,
   PublicStatusSummary,
   RunEvent,
   StatusPageConfig,
@@ -169,6 +170,12 @@ export const api = {
   getStatusPageConfig: () => requestJson<StatusPageConfig>('/api/v1/status/config'),
   saveStatusPageConfig: (cfg: StatusPageConfig) =>
     requestJson<StatusPageConfig>('/api/v1/status/config', {
+      method: 'POST',
+      body: JSON.stringify(cfg),
+    }),
+  getObservabilityConfig: () => requestJson<ObservabilityConfig>('/api/v1/observability/config'),
+  saveObservabilityConfig: (cfg: ObservabilityConfig) =>
+    requestJson<ObservabilityConfig>('/api/v1/observability/config', {
       method: 'POST',
       body: JSON.stringify(cfg),
     }),

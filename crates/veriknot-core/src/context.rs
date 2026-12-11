@@ -21,6 +21,8 @@ pub struct ExecutionContext {
     pub node_outputs: HashMap<String, NodeOutput>,
     pub extracted: HashMap<String, HashMap<String, String>>,
     pub last_node_id: Option<String>,
+    pub trace_id: Option<String>,
+    pub flow_id: Option<String>,
 }
 
 impl ExecutionContext {
@@ -143,6 +145,12 @@ impl ExecutionContext {
         }
         if let Some(json) = &mut output.body_json {
             *json = redactor.redact_json(json);
+        }
+        for err in &mut output.console_errors {
+            *err = redactor.redact_str(err);
+        }
+        for req in &mut output.failed_requests {
+            *req = redactor.redact_str(req);
         }
     }
 

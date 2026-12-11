@@ -179,6 +179,7 @@ impl NodeRunner for WsActRunner {
                 "received_count": received.len(),
                 "messages": received,
             }),
+            ..Default::default()
         })
     }
 }

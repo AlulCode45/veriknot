@@ -218,6 +218,10 @@ pub struct NodeOutput {
     pub request_headers: HashMap<String, String>,
     #[serde(default)]
     pub extra: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub console_errors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_requests: Vec<String>,
 }
 
 /// Recorded execution result for a single node in a run.
@@ -244,6 +248,8 @@ pub struct FlowRunResult {
     pub started_at: DateTime<Utc>,
     pub finished_at: DateTime<Utc>,
     pub nodes: Vec<NodeExecutionResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
 }
 
 /// Live execution event emitted during a flow run (e.g., over SSE).

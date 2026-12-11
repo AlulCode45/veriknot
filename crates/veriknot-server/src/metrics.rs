@@ -194,6 +194,7 @@ mod tests {
             started_at: now,
             finished_at: now,
             nodes: vec![],
+            trace_id: None,
         };
         storage.save_run("cron", &run).await.unwrap();
 

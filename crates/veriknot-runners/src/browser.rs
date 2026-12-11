@@ -103,6 +103,8 @@ impl Drop for LocalBrowserGuard {
 struct CdpClient {
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
     next_id: u64,
+    console_errors: Vec<String>,
+    failed_requests: Vec<String>,
 }
 
 impl CdpClient {
@@ -110,7 +112,87 @@ impl CdpClient {
         let (ws, _) = tokio_tungstenite::connect_async(ws_url)
             .await
             .map_err(|e| anyhow!("Failed to connect to CDP endpoint '{ws_url}': {e}"))?;
-        Ok(Self { ws, next_id: 1 })
+        Ok(Self {
+            ws,
+            next_id: 1,
+            console_errors: Vec::new(),
+            failed_requests: Vec::new(),
+        })
+    }
+
+    fn record_event(&mut self, val: &Value) {
+        let Some(method) = val.get("method").and_then(|m| m.as_str()) else {
+            return;
+        };
+        let params = val.get("params");
+        match method {
+            "Runtime.exceptionThrown" if self.console_errors.len() < 50 => {
+                let desc = params
+                    .and_then(|p| p.get("exceptionDetails"))
+                    .and_then(|ed| {
+                        ed.get("exception")
+                            .and_then(|e| e.get("description"))
+                            .and_then(|d| d.as_str())
+                            .or_else(|| ed.get("text").and_then(|t| t.as_str()))
+                    })
+                    .unwrap_or("Uncaught JS exception");
+                self.console_errors.push(desc.chars().take(400).collect());
+            }
+            "Runtime.consoleAPICalled" if self.console_errors.len() < 50 => {
+                let kind = params
+                    .and_then(|p| p.get("type"))
+                    .and_then(|t| t.as_str())
+                    .unwrap_or("");
+                if kind == "error" || kind == "assert" {
+                    let msg = params
+                        .and_then(|p| p.get("args"))
+                        .and_then(|a| a.as_array())
+                        .map(|args| {
+                            args.iter()
+                                .filter_map(|arg| {
+                                    arg.get("value")
+                                        .and_then(|v| v.as_str())
+                                        .map(String::from)
+                                        .or_else(|| {
+                                            arg.get("description")
+                                                .and_then(|d| d.as_str())
+                                                .map(String::from)
+                                        })
+                                        .or_else(|| arg.get("value").map(|v| v.to_string()))
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default();
+                    let formatted = if msg.is_empty() {
+                        format!("console.{kind}()")
+                    } else {
+                        msg
+                    };
+                    self.console_errors
+                        .push(formatted.chars().take(400).collect());
+                }
+            }
+            "Network.responseReceived" if self.failed_requests.len() < 50 => {
+                if let Some(resp) = params.and_then(|p| p.get("response")) {
+                    let status = resp.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
+                    if status >= 400 {
+                        let url = resp.get("url").and_then(|u| u.as_str()).unwrap_or("");
+                        self.failed_requests
+                            .push(format!("{status} {}", url.chars().take(300).collect::<String>()));
+                    }
+                }
+            }
+            "Network.loadingFailed" if self.failed_requests.len() < 50 => {
+                if let Some(err_txt) = params.and_then(|p| p.get("errorText")).and_then(|e| e.as_str()) {
+                    if !err_txt.is_empty() {
+                        self.failed_requests
+                            .push(format!("Network failed: {}", err_txt.chars().take(300).collect::<String>()));
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -133,6 +215,7 @@ impl CdpClient {
                         continue;
                     };
                     if val.get("id").and_then(|v| v.as_u64()) != Some(id) {
+                        self.record_event(&val);
                         continue;
                     }
                     if let Some(err) = val.get("error") {
@@ -244,6 +327,8 @@ impl BrowserActRunner {
         let result = tokio::time::timeout(timeout_dur, async {
             let mut cdp = CdpClient::connect(&ws_url).await?;
             let _ = cdp.call("Page.enable", json!({})).await;
+            let _ = cdp.call("Runtime.enable", json!({})).await;
+            let _ = cdp.call("Network.enable", json!({})).await;
             let _ = cdp.call("Runtime.enable", json!({})).await;
             let _ = cdp
                 .call(
@@ -472,6 +557,8 @@ impl BrowserActRunner {
                 None
             };
 
+            let console_errors = std::mem::take(&mut cdp.console_errors);
+            let failed_requests = std::mem::take(&mut cdp.failed_requests);
             cdp.close().await;
 
             let bytes = body_raw.as_bytes();
@@ -510,6 +597,8 @@ impl BrowserActRunner {
                 request_method: Some("BROWSER".to_string()),
                 request_headers: HashMap::new(),
                 extra,
+                console_errors,
+                failed_requests,
             };
 
             Ok::<_, anyhow::Error>((output, outcomes))

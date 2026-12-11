@@ -7,13 +7,34 @@ use std::sync::Arc;
 use tokio::sync::{mpsc::UnboundedSender, watch, Mutex, Semaphore};
 use tracing::{error, info, warn};
 use uuid::Uuid;
-use veriknot_core::{parse_flow_yaml, FlowRunResult, RunEvent, RunStatus};
+use veriknot_core::{parse_flow_yaml, FlowRunResult, FlowSpec, RunEvent, RunStatus};
 use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType, AlertPayload};
-use veriknot_runners::FlowExecutor;
+use veriknot_runners::{FlowExecutor, FlowResolver};
 use veriknot_storage::{Storage, StoredAlertEvent};
 
 pub mod sync;
 pub use sync::{sync_dir_once, watch_flows_dir, DirSyncState, SyncReport};
+
+/// Resolves `subflow` targets from SQLite `Storage`.
+pub struct StorageFlowResolver {
+    storage: Arc<Storage>,
+}
+
+impl StorageFlowResolver {
+    pub fn new(storage: Arc<Storage>) -> Self {
+        Self { storage }
+    }
+}
+
+#[async_trait::async_trait]
+impl FlowResolver for StorageFlowResolver {
+    async fn resolve_flow(&self, flow_id: &str) -> Result<Option<FlowSpec>> {
+        match self.storage.get_flow(flow_id).await? {
+            Some(stored) => Ok(Some(parse_flow_yaml(&stored.dsl_yaml)?)),
+            None => Ok(None),
+        }
+    }
+}
 
 /// Normalize 5-field standard cron (`* * * * *`) into 6-field cron (`0 * * * * *`) required by `cron` crate.
 pub fn normalize_cron_expr(expr: &str) -> Result<String> {

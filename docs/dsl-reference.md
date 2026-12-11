@@ -169,6 +169,26 @@ Monitor infrastruktur jaringan di `crates/veriknot-runners/src/net.rs` (mengikut
 ### 2.9 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
+### `delay`
+Menjeda eksekusi selama `duration_ms` milidetik (maksimal `300000` ms).
+```yaml
+- id: wait_async
+  type: delay
+  config:
+    duration_ms: 1500
+```
+
+### `subflow`
+Memanggil flow lain yang tersimpan (`config.flow_id`) dengan proteksi siklus dan batas kedalaman rekursi 5, serta mengekspos hasil ekstraksi child flow ke `{{nodes.<id>.extract.<key>}}`.
+```yaml
+- id: auth
+  type: subflow
+  config:
+    flow_id: "auth-chain"
+    vars:
+      env_hint: "staging"
+```
+
 ---
 
 ## 3. Interpolasi Template (`{{...}}`)

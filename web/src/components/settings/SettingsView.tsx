@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../../api';
 import { humanizeCron } from '../../lib/cronHuman';
 import type { FlowSpec, StoredFlow } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -27,6 +28,30 @@ export function SettingsView({
   const [section, setSection] = useState<
     'general' | 'environments' | 'alerts' | 'incidents' | 'audit'
   >('general');
+  const [traceTpl, setTraceTpl] = useState('');
+  const [savingObs, setSavingObs] = useState(false);
+
+  useEffect(() => {
+    void api
+      .getObservabilityConfig()
+      .then((cfg) => setTraceTpl(cfg.trace_url_template ?? ''))
+      .catch(() => {});
+  }, []);
+
+  const handleSaveObs = async () => {
+    setSavingObs(true);
+    try {
+      const saved = await api.saveObservabilityConfig({
+        trace_url_template: traceTpl.trim() || null,
+      });
+      setTraceTpl(saved.trace_url_template ?? '');
+      onToast('success', 'Observability settings saved');
+    } catch (err) {
+      onToast('error', String(err));
+    } finally {
+      setSavingObs(false);
+    }
+  };
 
   if (!spec && section === 'general') {
     return (
@@ -316,6 +341,55 @@ export function SettingsView({
               />
             </label>
           </div>
+        </section>
+
+        {/* Observability & Tracing */}
+        <section
+          className="space-y-3 border p-4"
+          style={{
+            background: 'var(--surface-1)',
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-panel)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
+                OpenTelemetry Tracing
+              </h3>
+              <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                VeriKnot injects W3C <code className="font-mono">traceparent</code> on HTTP/GraphQL requests. Configure your tracer URL to jump directly from failed runs.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingObs}
+              onClick={() => void handleSaveObs()}
+              className="px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
+              style={{ background: 'var(--accent)', borderRadius: 'var(--radius-control)' }}
+            >
+              {savingObs ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-[12px] font-medium" style={{ color: 'var(--text-muted)' }}>
+              Trace URL template
+            </span>
+            <input
+              type="url"
+              value={traceTpl}
+              onChange={(e) => setTraceTpl(e.target.value)}
+              placeholder="https://jaeger.example.com/trace/{{trace_id}}"
+              className="w-full border px-2.5 font-mono text-[12px]"
+              style={{
+                height: 'var(--control-h)',
+                background: 'var(--surface-2)',
+                borderColor: 'var(--border)',
+                color: 'var(--text)',
+                borderRadius: 'var(--radius-control)',
+              }}
+            />
+          </label>
         </section>
           </>
         )}

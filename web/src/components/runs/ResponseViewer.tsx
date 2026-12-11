@@ -7,7 +7,7 @@ interface ResponseViewerProps {
 }
 
 export function ResponseViewer({ output }: ResponseViewerProps) {
-  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'screenshot' | 'raw'>('body');
+  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'screenshot' | 'diagnostics' | 'raw'>('body');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -35,6 +35,9 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
     output.extra.screenshot_png_base64.length > 0
       ? output.extra.screenshot_png_base64
       : null;
+  const consoleErrors = output.console_errors ?? [];
+  const failedRequests = output.failed_requests ?? [];
+  const diagCount = consoleErrors.length + failedRequests.length;
   const displayText =
     tab === 'body'
       ? formattedBody
@@ -79,6 +82,7 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
                 ? [{ id: 'headers' as const, label: `Headers (${headerEntries.length})` }]
                 : []),
               ...(screenshotB64 ? [{ id: 'screenshot' as const, label: 'Screenshot' }] : []),
+              ...(diagCount > 0 ? [{ id: 'diagnostics' as const, label: `Diagnostics (${diagCount})` }] : []),
               { id: 'raw', label: 'Raw' },
             ] as const
           ).map((t) => (
@@ -160,7 +164,42 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         </div>
       </div>
 
-      {tab === 'screenshot' && screenshotB64 ? (
+      {tab === 'diagnostics' ? (
+        <div className="space-y-3 p-3 text-[12px]">
+          <div>
+            <div className="mb-1 font-semibold" style={{ color: 'var(--text)' }}>
+              Console Errors ({consoleErrors.length})
+            </div>
+            {consoleErrors.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)' }}>No console errors recorded.</p>
+            ) : (
+              <ul className="space-y-1 font-mono text-[11px]" style={{ color: 'var(--fail-strong)' }}>
+                {consoleErrors.map((err, i) => (
+                  <li key={i} className="rounded px-2 py-1" style={{ background: 'var(--fail-soft)' }}>
+                    {err}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <div className="mb-1 font-semibold" style={{ color: 'var(--text)' }}>
+              Failed Network Requests ({failedRequests.length})
+            </div>
+            {failedRequests.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)' }}>No failed network requests recorded.</p>
+            ) : (
+              <ul className="space-y-1 font-mono text-[11px]" style={{ color: 'var(--fail-strong)' }}>
+                {failedRequests.map((req, i) => (
+                  <li key={i} className="rounded px-2 py-1" style={{ background: 'var(--fail-soft)' }}>
+                    {req}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      ) : tab === 'screenshot' && screenshotB64 ? (
         <div className="space-y-2 p-3">
           <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
             <span>Captured PNG screenshot</span>

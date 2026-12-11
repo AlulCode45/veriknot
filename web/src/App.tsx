@@ -446,16 +446,22 @@ function StudioInner() {
             ? { host: 'example.com', record_type: 'ANY', timeout_ms: 5000 }
             : meta.type === 'tls_act'
             ? { host: 'example.com', port: 443, min_days_remaining: 14, timeout_ms: 10000 }
+            : meta.type === 'delay'
+            ? { duration_ms: 1000 }
+            : meta.type === 'subflow'
+            ? { flow_id: '', vars: {} }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
         assertions:
           meta.type === 'arrange' ||
+          meta.type === 'delay' ||
           meta.type === 'adapter_act' ||
           meta.type === 'browser_act' ||
           meta.type === 'tcp_act' ||
           meta.type === 'dns_act' ||
-          meta.type === 'tls_act'
+          meta.type === 'tls_act' ||
+          meta.type === 'subflow'
             ? []
             : meta.type === 'cli_act'
             ? [{ type: 'exit_code', expect: 0 }]

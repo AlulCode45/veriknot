@@ -108,6 +108,8 @@ export interface NodeOutput {
   request_method?: string;
   request_headers: Record<string, string>;
   extra?: Record<string, unknown>;
+  console_errors?: string[];
+  failed_requests?: string[];
 }
 
 export interface NodeExecutionResult {
@@ -130,6 +132,7 @@ export interface FlowRunResult {
   started_at: string;
   finished_at: string;
   nodes: NodeExecutionResult[];
+  trace_id?: string | null;
 }
 
 export interface StoredEnvironment {
@@ -222,6 +225,10 @@ export interface StatusPageConfig {
   description: string;
   logo_url?: string | null;
   show_incidents: boolean;
+}
+
+export interface ObservabilityConfig {
+  trace_url_template?: string | null;
 }
 
 export interface StoredIncidentUpdate {

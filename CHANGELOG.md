@@ -4,6 +4,17 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+### Added — Paket B (Observability & Engine Depth)
+- **OpenTelemetry Trace Correlation (`traceparent`):**
+  - `veriknot-core` & `veriknot-runners`: setiap run menghasilkan 32-hex `trace_id` (`FlowRunResult.trace_id`), menyuntikkan header W3C `traceparent`, `x-veriknot-synthetic: true`, dan `x-veriknot-flow-id` pada `http_act` & `graphql_act`.
+  - `veriknot-storage`, `veriknot-server` & `web/`: endpoint `/api/v1/observability/config`, pengaturan template URL tracer di Settings, serta badge `trace_id` + tombol Copy & tautan **View trace** di tab Runs.
+- **Browser Root-Cause Diagnostics (`browser_act`):**
+  - `veriknot-runners`: CDP runner mengaktifkan `Runtime.enable` & `Network.enable` untuk menangkap `console_errors` (`Runtime.consoleAPICalled` / `exceptionThrown`) dan `failed_requests` (`Network.responseReceived` >= 400 / `loadingFailed`) ke `NodeOutput` (termasuk redaksi secret).
+  - `web/`: tab **Diagnostics** di `ResponseViewer` untuk melihat console error dan request gagal langsung dari hasil run.
+- **Control Flow & Reusable Nodes (`delay` & `subflow`):**
+  - `veriknot-runners` & `veriknot-scheduler`: dukungan node `delay` (`duration_ms` 0–300.000 ms) dan `subflow` (`StorageFlowResolver`, guard siklus & batas kedalaman 5, propagasi `vars` dan `extract` ke parent flow).
+  - `web/`: node `delay` dan `subflow` tersedia di `NodePicker`, `VeriKnotNode`, dan `NodeInspector`.
+
 ### Added — Paket A (Production & DX)
 - **Run Single Node Debugging:**
   - `veriknot-runners` & `veriknot-scheduler`: `FlowExecutor::execute_single_node` & `Scheduler::run_single_node` menjalankan satu node terisolasi menggunakan vars/extracts dari run terakhir dan opsional YAML belum tersimpan.

@@ -149,7 +149,10 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 block_private: block_private_networks,
                 allow_hosts,
             };
-            let executor = Arc::new(FlowExecutor::with_policy(!disable_cli_runner, policy));
+            let resolver = Arc::new(veriknot_scheduler::StorageFlowResolver::new(storage.clone()));
+            let executor = Arc::new(
+                FlowExecutor::with_policy(!disable_cli_runner, policy).with_resolver(resolver),
+            );
             let scheduler = Arc::new(
                 Scheduler::new(storage.clone(), executor, concurrency)
                     .with_retention_days(retention_days),

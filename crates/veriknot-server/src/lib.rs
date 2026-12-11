@@ -24,7 +24,7 @@ use veriknot_core::{
     import_curl, import_openapi, parse_flow_yaml, validate_flow, RunEvent,
 };
 use veriknot_scheduler::Scheduler;
-use veriknot_storage::{StatusPageConfig, Storage};
+use veriknot_storage::{ObservabilityConfig, StatusPageConfig, Storage};
 
 mod auth;
 mod metrics;
@@ -859,6 +859,49 @@ async fn list_audit_logs(
     Ok(Json(serde_json::to_value(logs).unwrap()))
 }
 
+async fn get_observability_config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let cfg = state
+        .storage
+        .get_observability_config()
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(cfg).unwrap()))
+}
+
+async fn save_observability_config(
+    State(state): State<AppState>,
+    Json(mut cfg): Json<ObservabilityConfig>,
+) -> Result<Json<Value>, ApiError> {
+    cfg.trace_url_template = cfg
+        .trace_url_template
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    if let Some(ref tpl) = cfg.trace_url_template {
+        if !tpl.starts_with("http://") && !tpl.starts_with("https://") {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "trace_url_template must start with http:// or https://".into(),
+            ));
+        }
+    }
+    state
+        .storage
+        .save_observability_config(&cfg)
+        .await
+        .map_err(internal_err)?;
+    audit(
+        &state,
+        "observability_config.save",
+        "observability_config",
+        "observability",
+        Some(json!({ "has_template": cfg.trace_url_template.is_some() })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(cfg).unwrap()))
+}
+
 async fn spa_handler(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {
@@ -922,6 +965,10 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
         .route("/metrics", get(prometheus_metrics))
         .route("/api/v1/status", get(get_public_status))
         .route("/api/v1/status/config", get(get_status_config).post(save_status_config))
+        .route(
+            "/api/v1/observability/config",
+            get(get_observability_config).post(save_observability_config),
+        )
         .route("/api/v1/templates", get(list_templates))
         .route(
             "/api/v1/import",
@@ -1571,5 +1618,32 @@ edges: []
             .await
             .unwrap();
         assert!(audit_logs.as_array().unwrap().len() >= 5);
+
+        // Observability config CRUD & trace_id on run
+        let obs_save: Value = client
+            .post(format!("{base}/api/v1/observability/config"))
+            .json(&json!({ "trace_url_template": "https://jaeger.example.com/trace/{{trace_id}}" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            obs_save["trace_url_template"],
+            "https://jaeger.example.com/trace/{{trace_id}}"
+        );
+        let obs_get: Value = client
+            .get(format!("{base}/api/v1/observability/config"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            obs_get["trace_url_template"],
+            "https://jaeger.example.com/trace/{{trace_id}}"
+        );
     }
 }

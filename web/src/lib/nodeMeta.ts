@@ -1,5 +1,6 @@
 import {
   Braces,
+  Clock,
   FlaskConical,
   Globe,
   Globe2,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Terminal,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
@@ -26,6 +28,8 @@ export interface NodeTypeMeta {
     | 'tcp_act'
     | 'dns_act'
     | 'tls_act'
+    | 'delay'
+    | 'subflow'
     | 'assert';
   label: string;
   shortDescription: string;
@@ -44,6 +48,24 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     defaultRole: 'arrange',
     Icon: SlidersHorizontal,
     usesAccentTile: false,
+  },
+  {
+    type: 'delay',
+    label: 'Delay',
+    shortDescription: 'Pause flow execution for a configured number of milliseconds',
+    group: 'Arrange',
+    defaultRole: 'arrange',
+    Icon: Clock,
+    usesAccentTile: false,
+  },
+  {
+    type: 'subflow',
+    label: 'Subflow',
+    shortDescription: 'Invoke another saved flow and reuse its extracted variables',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Workflow,
+    usesAccentTile: true,
   },
   {
     type: 'http_act',
@@ -162,6 +184,10 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'DNS Lookup';
     case 'tls_act':
       return 'TLS Certificate';
+    case 'delay':
+      return 'Delay';
+    case 'subflow':
+      return 'Subflow';
     case 'assert':
       return 'Assert';
     default:

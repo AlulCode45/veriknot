@@ -378,6 +378,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                     `${Array.isArray(spec.config?.steps) ? spec.config.steps.length : 0} steps`}
                 </span>
               </div>
+            ) : spec.type === 'delay' ? (
+              <p className="mt-1 truncate font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                Wait {String(spec.config?.duration_ms ?? 1000)} ms
+              </p>
+            ) : spec.type === 'subflow' ? (
+              <p className="mt-1 truncate font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {spec.config?.flow_id ? `Flow: ${String(spec.config.flow_id)}` : 'No subflow selected'}
+              </p>
             ) : spec.type === 'tcp_act' || spec.type === 'tls_act' ? (
               <div className="mt-1 flex items-center gap-1.5 text-[12px]">
                 <span

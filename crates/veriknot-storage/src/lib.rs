@@ -124,6 +124,11 @@ impl Default for StatusPageConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ObservabilityConfig {
+    pub trace_url_template: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredAuditLog {
     pub id: String,
@@ -1334,6 +1339,36 @@ impl Storage {
         Ok(())
     }
 
+    pub async fn get_observability_config(&self) -> Result<ObservabilityConfig> {
+        let raw: Option<String> =
+            sqlx::query_scalar("SELECT value_json FROM app_settings WHERE key = 'observability'")
+                .fetch_optional(&self.pool)
+                .await?;
+        match raw {
+            Some(json_str) => Ok(serde_json::from_str(&json_str).unwrap_or_default()),
+            None => Ok(ObservabilityConfig::default()),
+        }
+    }
+
+    pub async fn save_observability_config(&self, cfg: &ObservabilityConfig) -> Result<()> {
+        let now_str = Utc::now().to_rfc3339();
+        let json_str = serde_json::to_string(cfg)?;
+        sqlx::query(
+            r#"
+            INSERT INTO app_settings (key, value_json, updated_at)
+            VALUES ('observability', ?1, ?2)
+            ON CONFLICT(key) DO UPDATE SET
+                value_json = excluded.value_json,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(json_str)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn record_audit_log(
         &self,
         action: &str,
@@ -1529,6 +1564,7 @@ edges: []
             started_at: now,
             finished_at: now,
             nodes: vec![],
+            trace_id: None,
         };
         storage.save_run("cron", &run).await.unwrap();
 
@@ -1547,6 +1583,7 @@ edges: []
             started_at: now - Duration::days(40),
             finished_at: now - Duration::days(40),
             nodes: vec![],
+            trace_id: None,
         };
         storage.save_run("cron", &old_run).await.unwrap();
         let pruned = storage.prune_old_runs(30).await.unwrap();
@@ -1641,6 +1678,7 @@ edges: []
                 started_at: ts,
                 finished_at: ts,
                 nodes: vec![],
+                trace_id: None,
             };
             storage.save_run("cron", &run).await.unwrap();
         }

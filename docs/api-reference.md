@@ -35,6 +35,8 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 | `DELETE` | `/api/v1/incidents/{id}` | Menghapus insiden. |
 | `GET` | `/api/v1/status/config` | Mengambil konfigurasi branding `/status` (`title`, `description`, `logo_url`, `show_incidents`). |
 | `POST` | `/api/v1/status/config` | Menyimpan konfigurasi branding `/status`. |
+| `GET` | `/api/v1/observability/config` | Mengambil konfigurasi tracing (`trace_url_template`). |
+| `POST` | `/api/v1/observability/config` | Menyimpan template URL tracer (`https://.../trace/{{trace_id}}`). |
 | `GET` | `/api/v1/audit` | Daftar audit log mutasi (`?limit=100&resource_type=...`). |
 | `GET` | `/api/v1/alerts/channels` | Daftar channel alert tersimpan. |
 | `POST` | `/api/v1/alerts/channels` | Simpan/update channel (`id`, `name`, `channel_type`, `config_json`, `enabled`). |

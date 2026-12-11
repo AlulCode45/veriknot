@@ -309,6 +309,7 @@ impl AdapterActRunner {
                 "failed": failed_cnt,
                 "skipped": skipped_cnt,
             }),
+            ..Default::default()
         };
 
         Ok((node_output, outcomes))

@@ -10,6 +10,7 @@ veriknot-runners = { path = "../veriknot-runners" }
 veriknot-storage = { path = "../veriknot-storage" }
 veriknot-notify = { path = "../veriknot-notify" }
 anyhow.workspace = true
+async-trait.workspace = true
 chrono.workspace = true
 cron.workspace = true
 tokio.workspace = true

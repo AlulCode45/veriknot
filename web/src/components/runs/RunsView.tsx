@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  ExternalLink,
   Eye,
   Play,
   RefreshCw,
@@ -45,6 +47,14 @@ export function RunsView({
   const [openNodeIds, setOpenNodeIds] = useState<Record<string, boolean>>({});
   const [metricsHours, setMetricsHours] = useState<24 | 168 | 720>(24);
   const [metrics, setMetrics] = useState<FlowMetrics | null>(null);
+  const [traceUrlTemplate, setTraceUrlTemplate] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api
+      .getObservabilityConfig()
+      .then((cfg) => setTraceUrlTemplate(cfg.trace_url_template ?? null))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!flowId) {
@@ -414,6 +424,48 @@ export function RunsView({
                     {formatDuration(selectedRun.duration_ms)}
                   </span>{' '}
                   &middot; {new Date(selectedRun.started_at).toLocaleString()}
+                  {selectedRun.trace_id && (
+                    <span className="ml-2 inline-flex items-center gap-1.5">
+                      <span>&middot; Trace</span>
+                      <code
+                        className="border px-1.5 py-0.5 font-mono text-[11px]"
+                        style={{
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius-chip)',
+                        }}
+                      >
+                        {selectedRun.trace_id.slice(0, 12)}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void navigator.clipboard?.writeText(selectedRun.trace_id ?? '')}
+                        title="Copy full trace ID"
+                        aria-label="Copy trace ID"
+                        className="inline-flex h-5 w-5 items-center justify-center border"
+                        style={{
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text-muted)',
+                          borderRadius: 'var(--radius-chip)',
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                      {traceUrlTemplate && (
+                        <a
+                          href={traceUrlTemplate.replace('{{trace_id}}', selectedRun.trace_id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium hover:underline"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          View trace <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </span>
+                  )}
                 </div>
               </div>
 

@@ -153,6 +153,7 @@ impl NodeRunner for TcpActRunner {
                 "host": host,
                 "port": cfg.port,
             }),
+            ..Default::default()
         })
     }
 }
@@ -271,6 +272,7 @@ impl DnsActRunner {
             request_method: Some("DNS".to_string()),
             request_headers: HashMap::new(),
             extra: json!({ "record_type": rtype }),
+            ..Default::default()
         };
 
         Ok((output, vec![outcome]))
@@ -397,6 +399,7 @@ impl TlsActRunner {
             request_method: Some("TLS".to_string()),
             request_headers: HashMap::new(),
             extra: json!({ "days_remaining": days_remaining }),
+            ..Default::default()
         };
 
         Ok((output, vec![outcome]))

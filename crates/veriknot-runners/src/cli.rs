@@ -140,6 +140,7 @@ impl NodeRunner for CliActRunner {
             request_method: Some("CLI".to_string()),
             request_headers: HashMap::new(),
             extra: serde_json::Value::Null,
+            ..Default::default()
         })
     }
 }

@@ -96,6 +96,32 @@ impl NodeRunner for HttpActRunner {
             req_headers.insert(name, val);
         }
 
+        if let Some(ref tid) = ctx.trace_id {
+            if !req_headers.contains_key("traceparent") {
+                let span_id = &uuid::Uuid::new_v4().simple().to_string()[..16];
+                let tp = format!("00-{tid}-{span_id}-01");
+                if let Ok(val) = HeaderValue::from_str(&tp) {
+                    req_headers.insert(HeaderName::from_static("traceparent"), val);
+                    recorded_req_headers.insert("traceparent".to_string(), tp);
+                }
+            }
+            if !req_headers.contains_key("x-veriknot-synthetic") {
+                req_headers.insert(
+                    HeaderName::from_static("x-veriknot-synthetic"),
+                    HeaderValue::from_static("true"),
+                );
+                recorded_req_headers.insert("x-veriknot-synthetic".to_string(), "true".to_string());
+            }
+            if let Some(ref fid) = ctx.flow_id {
+                if !req_headers.contains_key("x-veriknot-flow-id") {
+                    if let Ok(val) = HeaderValue::from_str(fid) {
+                        req_headers.insert(HeaderName::from_static("x-veriknot-flow-id"), val);
+                        recorded_req_headers.insert("x-veriknot-flow-id".to_string(), fid.clone());
+                    }
+                }
+            }
+        }
+
         let client = if cfg.follow_redirects {
             &self.client
         } else {
@@ -155,6 +181,7 @@ impl NodeRunner for HttpActRunner {
             request_method: Some(method.to_string()),
             request_headers: recorded_req_headers,
             extra: serde_json::Value::Null,
+            ..Default::default()
         })
     }
 }
