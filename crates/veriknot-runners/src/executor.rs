@@ -3,6 +3,7 @@ use crate::browser::BrowserActRunner;
 use crate::cli::CliActRunner;
 use crate::graphql::GraphqlActRunner;
 use crate::http::HttpActRunner;
+use crate::policy::NetworkPolicy;
 use crate::ws::WsActRunner;
 use crate::NodeRunner;
 use anyhow::Result;
@@ -26,6 +27,7 @@ pub struct FlowExecutor {
     ws_runner: WsActRunner,
     browser_runner: BrowserActRunner,
     allow_cli_runner: bool,
+    policy: NetworkPolicy,
 }
 
 impl Default for FlowExecutor {
@@ -40,6 +42,11 @@ impl FlowExecutor {
     }
 
     pub fn with_cli_runner(allow_cli_runner: bool) -> Self {
+        Self::with_policy(allow_cli_runner, NetworkPolicy::default())
+    }
+
+    /// Build an executor with an explicit CLI-runner switch and outbound network policy.
+    pub fn with_policy(allow_cli_runner: bool, policy: NetworkPolicy) -> Self {
         Self {
             http_runner: HttpActRunner::new(),
             cli_runner: CliActRunner::new(),
@@ -48,7 +55,47 @@ impl FlowExecutor {
             ws_runner: WsActRunner::new(),
             browser_runner: BrowserActRunner::new(),
             allow_cli_runner,
+            policy,
         }
+    }
+
+    /// Reject nodes whose target URLs violate the outbound network policy.
+    async fn enforce_network_policy(&self, node: &NodeSpec, ctx: &ExecutionContext) -> Result<()> {
+        if !self.policy.is_enforced() {
+            return Ok(());
+        }
+        let mut urls: Vec<String> = Vec::new();
+        let cfg_url = node.config.get("url").and_then(|v| v.as_str());
+        match node.node_type.as_str() {
+            "http_act" | "graphql_act" | "ws_act" => {
+                if let Some(u) = cfg_url {
+                    urls.push(ctx.interpolate_str(u));
+                }
+            }
+            "browser_act" => {
+                if let Some(u) = cfg_url {
+                    urls.push(ctx.interpolate_str(u));
+                }
+                if let Some(steps) = node.config.get("steps").and_then(|v| v.as_array()) {
+                    for step in steps {
+                        let is_goto = step
+                            .get("action")
+                            .and_then(|a| a.as_str())
+                            .is_some_and(|a| a.eq_ignore_ascii_case("goto"));
+                        if let Some(u) = step.get("url").and_then(|u| u.as_str()) {
+                            if is_goto && !u.is_empty() {
+                                urls.push(ctx.interpolate_str(u));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        for u in urls.into_iter().filter(|u| !u.is_empty()) {
+            self.policy.check_url(&u).await?;
+        }
+        Ok(())
     }
 
     pub async fn execute(
@@ -236,6 +283,33 @@ impl FlowExecutor {
         attempt: u32,
     ) -> NodeExecutionResult {
         let start = Instant::now();
+
+        if let Err(err) = self.enforce_network_policy(node, ctx).await {
+            return NodeExecutionResult {
+                node_id: node.id.clone(),
+                node_type: node.node_type.clone(),
+                status: RunStatus::Error,
+                duration_ms: start.elapsed().as_millis() as u64,
+                attempts: attempt,
+                output: None,
+                extracted: HashMap::new(),
+                assertions: Vec::new(),
+                error: Some(ctx.redact_str(&err.to_string())),
+            };
+        }
+
+        // Redirect targets are not re-validated, so redirects are disabled while the policy is on.
+        let patched;
+        let node = if self.policy.is_enforced() && node.node_type == "http_act" {
+            let mut copy = node.clone();
+            if let Some(obj) = copy.config.as_object_mut() {
+                obj.insert("follow_redirects".to_string(), serde_json::Value::Bool(false));
+            }
+            patched = copy;
+            &patched
+        } else {
+            node
+        };
 
         match node.node_type.as_str() {
             "arrange" => {

@@ -22,7 +22,7 @@ async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 cron = "0.13"
 futures-util = "0.3"
 jsonschema = { version = "0.65", default-features = false }

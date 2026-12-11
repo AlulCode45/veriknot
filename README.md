@@ -49,9 +49,10 @@ docker run -d \
   --name veriknot \
   -p 8080:8080 \
   -v veriknot-data:/data \
+  -e VERIKNOT_ADMIN_TOKEN="change-me-to-a-long-random-string" \
   ghcr.io/alulcode45/veriknot:latest
 ```
-Open **VeriKnot Studio** at `http://localhost:8080`.
+Open **VeriKnot Studio** at `http://localhost:8080` and sign in with the admin token. Without a token the API is unauthenticated; see [Security & Hardening](docs/security.md).
 
 ### Option 2: CLI / Local Binary
 ```bash

@@ -1,4 +1,5 @@
 import type {
+  AuthStatus,
   FlowMetrics,
   FlowRunResult,
   FlowTemplate,
@@ -12,12 +13,18 @@ import type {
   StoredRunSummary,
 } from './types';
 
+/** Fired on any 401 response so the app can show the login screen. */
+export const UNAUTHORIZED_EVENT = 'veriknot:unauthorized';
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
   if (!resp.ok) {
+    if (resp.status === 401) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     const body = await resp.text();
     throw new Error(body || `HTTP ${resp.status}`);
   }
@@ -97,6 +104,13 @@ export const api = {
     requestJson<FlowMetrics>(`/api/v1/flows/${encodeURIComponent(flowId)}/metrics?hours=${hours}`),
   getPublicStatus: (hours = 24) =>
     requestJson<PublicStatusSummary>(`/api/v1/status?hours=${hours}`),
+  authStatus: () => requestJson<AuthStatus>('/api/v1/auth/status'),
+  login: (token: string) =>
+    requestJson<{ ok: boolean }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  logout: () => requestJson<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
   importFlow: (format: 'curl' | 'openapi', content: string) =>
     requestJson<ImportFlowResponse>('/api/v1/import', {
       method: 'POST',

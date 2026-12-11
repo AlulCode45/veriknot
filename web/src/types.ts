@@ -228,6 +228,11 @@ export interface ImportFlowResponse {
   flow: FlowSpec;
 }
 
+export interface AuthStatus {
+  auth_required: boolean;
+  authenticated: boolean;
+}
+
 export interface StoredAlertRule {
   id: string;
   flow_id: string;

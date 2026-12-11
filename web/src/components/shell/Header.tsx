@@ -7,12 +7,14 @@ import {
   Copy,
   Download,
   FileUp,
+  LogOut,
   MoreHorizontal,
   Save,
   Search,
   Trash2,
 } from 'lucide-react';
 import { humanizeCron } from '../../lib/cronHuman';
+import { useAuth } from '../auth/AuthGate';
 
 export type MainTab = 'editor' | 'runs' | 'settings';
 export type SaveState = 'saved' | 'unsaved' | 'saving';
@@ -58,6 +60,7 @@ export function Header({
   const [nameDraft, setNameDraft] = useState(flowName);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { authRequired, signOut } = useAuth();
 
   useEffect(() => {
     setNameDraft(flowName);
@@ -368,6 +371,23 @@ export function Header({
                 <Copy className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
                 Duplicate flow
               </button>
+              {authRequired && (
+                <>
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      signOut();
+                    }}
+                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
+                    style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
+                  >
+                    <LogOut className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+                    Sign out
+                  </button>
+                </>
+              )}
               {canDelete && (
                 <>
                   <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />

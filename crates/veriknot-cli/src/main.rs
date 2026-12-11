@@ -11,7 +11,7 @@ use veriknot_core::{
     builtin_templates, find_template, import_curl, import_openapi, parse_flow_yaml, validate_flow,
     RunStatus,
 };
-use veriknot_runners::FlowExecutor;
+use veriknot_runners::{FlowExecutor, NetworkPolicy};
 use veriknot_scheduler::Scheduler;
 use veriknot_server::AppState;
 use veriknot_storage::Storage;
@@ -44,6 +44,18 @@ enum Commands {
         /// Disable cli_act node execution for shared/untrusted deployments
         #[arg(long)]
         disable_cli_runner: bool,
+        /// Require this token for the API and Web Studio (Bearer token or login cookie)
+        #[arg(long, env = "VERIKNOT_ADMIN_TOKEN", hide_env_values = true)]
+        admin_token: Option<String>,
+        /// Block flow requests to loopback, private, and link-local networks (SSRF guard)
+        #[arg(long)]
+        block_private_networks: bool,
+        /// Host exempt from --block-private-networks (repeatable)
+        #[arg(long = "allow-host", value_name = "HOST")]
+        allow_hosts: Vec<String>,
+        /// Origin allowed for cross-origin API requests (repeatable; default: same-origin only)
+        #[arg(long = "cors-origin", value_name = "ORIGIN")]
+        cors_origins: Vec<String>,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -105,6 +117,10 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             db,
             concurrency,
             disable_cli_runner,
+            admin_token,
+            block_private_networks,
+            allow_hosts,
+            cors_origins,
         } => {
             let storage = Arc::new(Storage::connect(&db).await?);
             if storage.list_flows().await?.is_empty() {
@@ -113,7 +129,11 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 }
             }
 
-            let executor = Arc::new(FlowExecutor::with_cli_runner(!disable_cli_runner));
+            let policy = NetworkPolicy {
+                block_private: block_private_networks,
+                allow_hosts,
+            };
+            let executor = Arc::new(FlowExecutor::with_policy(!disable_cli_runner, policy));
             let scheduler = Arc::new(Scheduler::new(storage.clone(), executor, concurrency));
 
             let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -123,8 +143,21 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             };
 
             let addr: SocketAddr = format!("{host}:{port}").parse()?;
+            let admin_token = admin_token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+            if admin_token.is_none() && !addr.ip().is_loopback() {
+                tracing::warn!(
+                    "Listening on {addr} WITHOUT authentication: anyone who can reach this port can run flows. Set --admin-token or VERIKNOT_ADMIN_TOKEN."
+                );
+            }
+            if admin_token.is_some() {
+                tracing::info!("Admin token authentication enabled");
+            }
             let state = AppState { storage, scheduler };
-            let server_res = veriknot_server::serve(addr, state).await;
+            let opts = veriknot_server::ServerOptions {
+                admin_token,
+                cors_origins,
+            };
+            let server_res = veriknot_server::serve_with_options(addr, state, opts).await;
             let _ = shutdown_tx.send(true);
             let _ = sched_handle.await;
             server_res?;

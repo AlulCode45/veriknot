@@ -5,6 +5,12 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 ## [Unreleased]
 
 ### Added
+- **Security Hardening (Langkah 13):**
+  - Admin token authentication (`--admin-token` / `VERIKNOT_ADMIN_TOKEN`): bearer header or `HttpOnly` `SameSite=Strict` session cookie via `POST /api/v1/auth/login`, constant-time comparison, login rate limit (5 failures/min), and `GET /api/v1/auth/status`. Health, public status, and the Studio assets stay public.
+  - SSRF guard (`--block-private-networks`, `--allow-host`): blocks loopback, private, link-local (cloud metadata), and CGNAT targets for `http_act`, `graphql_act`, `ws_act`, and `browser_act` navigation; redirects are disabled while active.
+  - CORS is now same-origin by default; `--cors-origin` opts in specific origins (previously fully permissive).
+  - `web/`: `AuthGate` sign-in screen (keeps the app mounted on session expiry so unsaved edits survive) and a Sign out menu item.
+  - New `docs/security.md`.
 - **Headless Browser E2E Runner (Langkah 12 / Phase 4):**
   - `veriknot-runners`: `BrowserActRunner` (`type: browser_act`) via Chrome DevTools Protocol (CDP) mendukung `goto`, `wait_for`, `click`, `fill`, `assert_text`, `eval`, remote `cdp_url` atau auto-launch Chromium lokal (dibatasi `--disable-cli-runner`), serta capture screenshot PNG (`on_failure` / `always` / `never`).
   - `veriknot-core`: Menambahkan template `browser` (`examples/browser-e2e.veriknot.yaml`).

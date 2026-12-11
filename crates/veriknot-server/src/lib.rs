@@ -1,7 +1,8 @@
 use anyhow::Result;
 use axum::{
     extract::{Path, Query, State},
-    http::{header, StatusCode, Uri},
+    http::{header, HeaderValue, Method, StatusCode, Uri},
+    middleware,
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -18,12 +19,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::UnboundedReceiverStream;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use veriknot_core::{
     import_curl, import_openapi, parse_flow_yaml, validate_flow, RunEvent,
 };
 use veriknot_scheduler::Scheduler;
 use veriknot_storage::Storage;
+
+mod auth;
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
@@ -445,9 +448,40 @@ async fn spa_handler(uri: Uri) -> Response {
     }
 }
 
-/// Build the Axum router for VeriKnot API and embedded Web UI.
+/// Runtime security options for the HTTP server.
+#[derive(Debug, Clone, Default)]
+pub struct ServerOptions {
+    /// When set, every `/api/*` route except health, public status, and auth requires this token
+    /// (as `Authorization: Bearer <token>` or the session cookie issued by `/api/v1/auth/login`).
+    pub admin_token: Option<String>,
+    /// Origins allowed for cross-origin API access. Empty means same-origin only (no CORS headers).
+    pub cors_origins: Vec<String>,
+}
+
+fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
+    let parsed: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o.trim().trim_end_matches('/')).ok())
+        .collect();
+    if parsed.is_empty() {
+        return None;
+    }
+    Some(
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(parsed))
+            .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+            .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]),
+    )
+}
+
+/// Build the Axum router with authentication disabled and no CORS (same-origin only).
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
+    build_router_with_options(state, ServerOptions::default())
+}
+
+/// Build the Axum router for VeriKnot API and embedded Web UI.
+pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router {
+    let api = Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/status", get(get_public_status))
         .route("/api/v1/templates", get(list_templates))
@@ -475,15 +509,32 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/environments/{name}", delete(delete_environment))
         .fallback(spa_handler)
-        .layer(CorsLayer::permissive())
-        .with_state(state)
+        .with_state(state);
+
+    let auth_state = std::sync::Arc::new(auth::AuthState::new(opts.admin_token));
+    let router = api
+        .merge(auth::routes(auth_state.clone()))
+        .layer(middleware::from_fn_with_state(auth_state, auth::require_auth));
+    match cors_layer(&opts.cors_origins) {
+        Some(cors) => router.layer(cors),
+        None => router,
+    }
 }
 
-/// Start the HTTP server on the given socket address.
+/// Start the HTTP server on the given socket address (authentication disabled).
 pub async fn serve(addr: SocketAddr, state: AppState) -> Result<()> {
+    serve_with_options(addr, state, ServerOptions::default()).await
+}
+
+/// Start the HTTP server with explicit security options.
+pub async fn serve_with_options(
+    addr: SocketAddr,
+    state: AppState,
+    opts: ServerOptions,
+) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("VeriKnot server listening on http://{}", addr);
-    axum::serve(listener, build_router(state)).await?;
+    axum::serve(listener, build_router_with_options(state, opts)).await?;
     Ok(())
 }
 
@@ -690,5 +741,168 @@ edges: []
             .await
             .unwrap();
         assert_eq!(oa_imp["flow"]["nodes"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn admin_token_guards_api_and_cors_is_opt_in() {
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let scheduler = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 4));
+        let state = AppState { storage, scheduler };
+        let opts = ServerOptions {
+            admin_token: Some("s3cret-token".to_string()),
+            cors_origins: vec!["https://studio.example.com".to_string()],
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_router_with_options(state, opts))
+                .await
+                .unwrap();
+        });
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        // Protected routes reject anonymous callers; public ones stay open.
+        let denied = client.get(format!("{base}/api/v1/flows")).send().await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        let denied_run = client
+            .post(format!("{base}/api/v1/flows/x/run"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied_run.status(), StatusCode::UNAUTHORIZED);
+        for public in ["/api/v1/health", "/api/v1/status", "/api/v1/auth/status"] {
+            let resp = client.get(format!("{base}{public}")).send().await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{public} should be public");
+        }
+        let spa = client.get(&base).send().await.unwrap();
+        assert_eq!(spa.status(), StatusCode::OK);
+
+        // Bearer token works; a wrong one does not.
+        let ok = client
+            .get(format!("{base}/api/v1/flows"))
+            .bearer_auth("s3cret-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        let wrong = client
+            .get(format!("{base}/api/v1/flows"))
+            .bearer_auth("nope")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        // Login issues an HttpOnly session cookie that unlocks the API.
+        let bad_login = client
+            .post(format!("{base}/api/v1/auth/login"))
+            .json(&json!({ "token": "wrong" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_login.status(), StatusCode::UNAUTHORIZED);
+
+        let login = client
+            .post(format!("{base}/api/v1/auth/login"))
+            .json(&json!({ "token": "s3cret-token" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::OK);
+        let set_cookie = login
+            .headers()
+            .get(reqwest::header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(set_cookie.contains("HttpOnly"));
+        assert!(set_cookie.contains("SameSite=Strict"));
+        assert!(!set_cookie.contains("s3cret-token"));
+        let cookie_pair = set_cookie.split(';').next().unwrap().to_string();
+
+        let via_cookie = client
+            .get(format!("{base}/api/v1/flows"))
+            .header(reqwest::header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(via_cookie.status(), StatusCode::OK);
+
+        let status: Value = client
+            .get(format!("{base}/api/v1/auth/status"))
+            .header(reqwest::header::COOKIE, &cookie_pair)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status["auth_required"], true);
+        assert_eq!(status["authenticated"], true);
+
+        // CORS is only granted to the configured origin.
+        let allowed_origin = client
+            .get(format!("{base}/api/v1/health"))
+            .header(reqwest::header::ORIGIN, "https://studio.example.com")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            allowed_origin
+                .headers()
+                .get("access-control-allow-origin")
+                .map(|v| v.to_str().unwrap()),
+            Some("https://studio.example.com")
+        );
+        let other_origin = client
+            .get(format!("{base}/api/v1/health"))
+            .header(reqwest::header::ORIGIN, "https://evil.example.com")
+            .send()
+            .await
+            .unwrap();
+        assert!(other_origin
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn login_is_rate_limited_after_repeated_failures() {
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let scheduler = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 4));
+        let state = AppState { storage, scheduler };
+        let opts = ServerOptions {
+            admin_token: Some("right-token".to_string()),
+            cors_origins: Vec::new(),
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_router_with_options(state, opts))
+                .await
+                .unwrap();
+        });
+        let client = reqwest::Client::new();
+        let url = format!("http://{addr}/api/v1/auth/login");
+
+        for _ in 0..5 {
+            let resp = client
+                .post(&url)
+                .json(&json!({ "token": "guess" }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        }
+        let locked = client
+            .post(&url)
+            .json(&json!({ "token": "right-token" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 }

@@ -2,6 +2,8 @@
 
 Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:8080`) dan sekaligus menyajikan embedded React SPA (`web/dist`) pada rute non-API.
 
+> **Autentikasi:** bila server dijalankan dengan `--admin-token` / `VERIKNOT_ADMIN_TOKEN`, semua endpoint kecuali `health`, `status`, dan `auth/*` memerlukan `Authorization: Bearer <token>` atau cookie sesi dari `/api/v1/auth/login` (respons `401` bila tidak ada). Lihat [Security & Hardening](security.md).
+
 ---
 
 ## Endpoints
@@ -10,6 +12,9 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 |---|---|---|
 | `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.3.0"}`). |
 | `GET` | `/api/v1/status?hours=24` | Ringkasan Public Status Page (`overall_status`, per-flow `uptime_pct`, `p95_ms`, dan 30 tick riwayat eksekusi terakhir). |
+| `GET` | `/api/v1/auth/status` | Publik. `{ "auth_required": bool, "authenticated": bool }`. |
+| `POST` | `/api/v1/auth/login` | Publik. Body `{ "token": "..." }`; sukses mengeluarkan cookie sesi `HttpOnly`. `401` bila salah, `429` setelah 5 kegagalan/menit. |
+| `POST` | `/api/v1/auth/logout` | Publik. Menghapus cookie sesi. |
 | `GET` | `/api/v1/templates` | Daftar 6 template starter bawaan (`FlowTemplate[]`: `http`, `auth-chain`, `cli`, `adapter`, `graphql-ws`, `browser`). |
 | `POST` | `/api/v1/import` | Konversi perintah `curl` atau spesifikasi `openapi` 3.x (YAML/JSON) menjadi `.veriknot.yaml` & `FlowSpec`. |
 | `GET` | `/api/v1/flows` | Daftar seluruh flow tersimpan (`Vec<StoredFlow>`). |

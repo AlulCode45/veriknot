@@ -50,6 +50,7 @@ impl GraphqlActRunner {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .user_agent(concat!("VeriKnot/", env!("CARGO_PKG_VERSION")))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("reqwest client");
         Self { client }

@@ -4,6 +4,7 @@ pub mod cli;
 pub mod executor;
 pub mod graphql;
 pub mod http;
+pub mod policy;
 pub mod ws;
 
 pub use adapter::AdapterActRunner;
@@ -12,6 +13,7 @@ pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
 pub use graphql::GraphqlActRunner;
 pub use http::HttpActRunner;
+pub use policy::NetworkPolicy;
 pub use ws::WsActRunner;
 
 use anyhow::Result;

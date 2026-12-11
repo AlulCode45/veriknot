@@ -93,7 +93,14 @@ veriknot run my-flow.veriknot.yaml --env BASE_URL=https://staging.example.com --
 Menjalankan server HTTP Axum, embedded React Flow Studio, dan background Cron scheduler dalam satu binary. Jika database masih kosong, `examples/http-health.veriknot.yaml` otomatis di-seed sebagai contoh awal (dalam kondisi disabled).
 
 ```bash
-veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16 [--disable-cli-runner]
+veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16 [--disable-cli-runner] \
+  [--admin-token <TOKEN>] [--block-private-networks] [--allow-host <HOST>]... [--cors-origin <ORIGIN>]...
 ```
 
 Gunakan `--disable-cli-runner` saat menjalankan server di lingkungan bersama (*shared/untrusted*) untuk menonaktifkan eksekusi node `cli_act`.
+
+### Opsi keamanan
+- `--admin-token <TOKEN>` (atau env `VERIKNOT_ADMIN_TOKEN`): mewajibkan token untuk semua `/api/*` kecuali health, status publik, dan auth. Lihat [Security & Hardening](security.md).
+- `--block-private-networks`: menolak target loopback/privat/link-local pada `http_act`, `graphql_act`, `ws_act`, dan navigasi `browser_act`.
+- `--allow-host <HOST>`: mengecualikan host dari `--block-private-networks` (bisa diulang).
+- `--cors-origin <ORIGIN>`: mengizinkan origin lintas-domain (bisa diulang). Default: same-origin saja.
