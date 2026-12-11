@@ -4,7 +4,11 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
+- **Web Studio Code-Splitting (Langkah 16):**
+  - `web/`: pemisahan vendor chunk (`vendor-react`, `vendor-xyflow`, `vendor-icons`, `vendor-yaml`) dan `React.lazy` pada rute `/` vs `/status`.
 - **Prometheus `/metrics` & GitOps Folder Sync (Langkah 15):**
   - `veriknot-server`: endpoint `GET /metrics` (Prometheus Text Exposition Format) untuk status `veriknot_flow_up`, `veriknot_flow_uptime_ratio_24h`, `veriknot_flow_runs_24h`, `veriknot_flow_latency_p50_ms_24h`, `veriknot_flow_latency_p95_ms_24h`, dan `veriknot_flow_in_maintenance` (ikut dilindungi `--admin-token`).
   - `veriknot-scheduler` & `veriknot-cli`: `--watch-dir` (`VERIKNOT_WATCH_DIR`) untuk hot-reload file `*.veriknot.yaml`, `--watch-dir-prune`, dan `--retention-days` (`VERIKNOT_RETENTION_DAYS`, default `30`).

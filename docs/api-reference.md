@@ -10,7 +10,7 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 
 | Method | Path | Deskripsi |
 |---|---|---|
-| `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.3.0"}`). |
+| `GET` | `/api/v1/health` | Status server & versi (`{"status":"ok","service":"veriknot","version":"0.4.0"}`). |
 | `GET` | `/api/v1/status?hours=24` | Ringkasan Public Status Page (`overall_status`, per-flow `uptime_pct`, `p95_ms`, dan 30 tick riwayat eksekusi terakhir). |
 | `GET` | `/api/v1/auth/status` | Publik. `{ "auth_required": bool, "authenticated": bool }`. |
 | `POST` | `/api/v1/auth/login` | Publik. Body `{ "token": "..." }`; sukses mengeluarkan cookie sesi `HttpOnly`. `401` bila salah, `429` setelah 5 kegagalan/menit. |

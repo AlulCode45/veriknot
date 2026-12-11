@@ -310,7 +310,7 @@ export function FlowSidebar({
         className="flex items-center justify-between border-t px-3 py-2 text-[12px]"
         style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
       >
-        <span className="font-mono text-[11px] tabular-nums">v0.3.0</span>
+        <span className="font-mono text-[11px] tabular-nums">v0.4.0</span>
         <button
           type="button"
           onClick={onToggleTheme}
