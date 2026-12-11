@@ -129,7 +129,38 @@ export function ExecutionConsole({
 }: ExecutionConsoleProps) {
   const [filter, setFilter] = useState<'all' | 'error'>('all');
   const [copied, setCopied] = useState(false);
+  const [height, setHeight] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('vk-console-height'));
+      if (Number.isFinite(saved) && saved >= 110 && saved <= 520) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 192;
+  });
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const startResize = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = height;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(520, Math.max(110, startH + (startY - ev.clientY)));
+      setHeight(next);
+    };
+    const onUp = (ev: MouseEvent) => {
+      const next = Math.min(520, Math.max(110, startH + (startY - ev.clientY)));
+      try {
+        localStorage.setItem('vk-console-height', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const errorCount = useMemo(() => logs.filter((l) => l.level === 'error').length, [logs]);
   const visibleLogs = useMemo(
@@ -161,6 +192,19 @@ export function ExecutionConsole({
         zIndex: 'var(--z-panel)',
       }}
     >
+      {open && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize console height"
+          onMouseDown={startResize}
+          className="h-1.5 cursor-row-resize border-b transition-colors hover:opacity-100"
+          style={{
+            background: 'var(--surface-2)',
+            borderColor: 'var(--border)',
+          }}
+        />
+      )}
       {/* Compact Header Bar */}
       <div
         className="flex h-9 items-center justify-between gap-2 px-3"
@@ -308,8 +352,12 @@ export function ExecutionConsole({
       {open && (
         <div
           ref={scrollRef}
-          className="h-48 overflow-y-auto border-t font-mono text-[11px]"
-          style={{ borderColor: 'var(--border)', background: 'var(--bg-canvas)' }}
+          className="overflow-y-auto border-t font-mono text-[11px]"
+          style={{
+            height,
+            borderColor: 'var(--border)',
+            background: 'var(--bg-canvas)',
+          }}
         >
           {visibleLogs.length === 0 ? (
             <div className="p-3" style={{ color: 'var(--text-faint)' }}>
