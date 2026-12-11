@@ -112,12 +112,23 @@ edges:
         secrets.insert("API_KEY".into(), "super-secret-token-999".into());
 
         let mut ctx = ExecutionContext::new(env, secrets);
+        ctx.vars.insert("base_url".into(), "https://vars.example.com".into());
         let mut login_extract = HashMap::new();
         login_extract.insert("token".into(), "jwt-abc-123".into());
         ctx.extracted.insert("login".into(), login_extract);
 
         let rendered = ctx.interpolate_str("{{env.BASE_URL}}/me?key={{secret.API_KEY}}");
         assert_eq!(rendered, "https://api.example.com/me?key=super-secret-token-999");
+
+        // Bare {{var}} fallback resolves vars -> env -> secrets
+        assert_eq!(
+            ctx.interpolate_str("{{base_url}}/health"),
+            "https://vars.example.com/health"
+        );
+        assert_eq!(
+            ctx.interpolate_str("{{BASE_URL}}/health"),
+            "https://api.example.com/health"
+        );
 
         let auth_hdr = ctx.interpolate_str("Bearer {{nodes.login.extract.token}}");
         assert_eq!(auth_hdr, "Bearer jwt-abc-123");

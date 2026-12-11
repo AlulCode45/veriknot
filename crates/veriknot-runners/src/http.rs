@@ -82,7 +82,22 @@ impl NodeRunner for HttpActRunner {
 
         let method = Method::from_bytes(cfg.method.trim().to_ascii_uppercase().as_bytes())
             .map_err(|e| anyhow!("Invalid HTTP method '{}': {e}", cfg.method))?;
-        let url = ctx.interpolate_str(&cfg.url);
+        let url = ctx.interpolate_str(&cfg.url).trim().to_string();
+        if url.is_empty() {
+            anyhow::bail!("Invalid URL in node '{}': URL cannot be empty", node.id);
+        }
+        if url.contains("{{") && url.contains("}}") {
+            anyhow::bail!(
+                "Invalid URL '{url}' in node '{}': contains unresolved template placeholder (check Arrange vars or Environment)",
+                node.id
+            );
+        }
+        reqwest::Url::parse(&url).map_err(|e| {
+            anyhow!(
+                "Invalid URL '{url}' in node '{}': {e} (expected http:// or https://)",
+                node.id
+            )
+        })?;
 
         let mut req_headers = HeaderMap::new();
         let mut recorded_req_headers = HashMap::new();

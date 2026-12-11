@@ -113,7 +113,12 @@ impl ExecutionContext {
                 _ => return None,
             }
         }
-        None
+        // Fallback for bare {{var_name}} placeholders without a namespace prefix
+        self.vars
+            .get(key)
+            .or_else(|| self.env.get(key))
+            .or_else(|| self.secrets.get(key))
+            .cloned()
     }
 
     /// Redact all active secret values and sensitive HTTP headers from a `NodeOutput`.

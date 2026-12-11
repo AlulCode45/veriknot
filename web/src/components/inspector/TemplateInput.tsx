@@ -16,7 +16,7 @@ const TOKEN_RE = /(\{\{\s*[a-zA-Z0-9_.-]+\s*\}\})/g;
 export function interpolatePreview(raw: string, vars: Record<string, string>): string | null {
   if (!raw.includes('{{')) return null;
   let replaced = false;
-  const out = raw.replace(/\{\{\s*vars\.([a-zA-Z0-9_-]+)\s*\}\}/g, (match, key) => {
+  const out = raw.replace(/\{\{\s*(?:vars\.)?([a-zA-Z0-9_-]+)\s*\}\}/g, (match, key) => {
     if (key in vars) {
       replaced = true;
       return vars[key];

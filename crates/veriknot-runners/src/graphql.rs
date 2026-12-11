@@ -64,7 +64,22 @@ impl GraphqlActRunner {
         let cfg: GraphqlConfig = serde_json::from_value(node.config.clone())
             .map_err(|e| anyhow!("Invalid graphql_act config in node '{}': {e}", node.id))?;
 
-        let url = ctx.interpolate_str(&cfg.url);
+        let url = ctx.interpolate_str(&cfg.url).trim().to_string();
+        if url.is_empty() {
+            anyhow::bail!("Invalid URL in node '{}': URL cannot be empty", node.id);
+        }
+        if url.contains("{{") && url.contains("}}") {
+            anyhow::bail!(
+                "Invalid URL '{url}' in node '{}': contains unresolved template placeholder (check Arrange vars or Environment)",
+                node.id
+            );
+        }
+        reqwest::Url::parse(&url).map_err(|e| {
+            anyhow!(
+                "Invalid URL '{url}' in node '{}': {e} (expected http:// or https://)",
+                node.id
+            )
+        })?;
         let query = ctx.interpolate_str(&cfg.query);
         let operation_name = cfg
             .operation_name
