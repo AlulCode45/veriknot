@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: veriknot
+    metrics_path: /metrics
+    # If VERIKNOT_ADMIN_TOKEN is set, replace YOUR_ADMIN_TOKEN or mount a token file:
+    # authorization:
+    #   credentials: YOUR_ADMIN_TOKEN
+    static_configs:
+      - targets: ["veriknot:8080"]

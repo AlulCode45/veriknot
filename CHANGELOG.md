@@ -4,6 +4,20 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 
 ## [Unreleased]
 
+### Added — Paket A (Production & DX)
+- **Run Single Node Debugging:**
+  - `veriknot-runners` & `veriknot-scheduler`: `FlowExecutor::execute_single_node` & `Scheduler::run_single_node` menjalankan satu node terisolasi menggunakan vars/extracts dari run terakhir dan opsional YAML belum tersimpan.
+  - `veriknot-server` & `web/`: endpoint `POST /api/v1/flows/{id}/nodes/{node_id}/run` serta tombol Play pada floating hover toolbar node di Canvas.
+- **Flow Version History & 1-Click Rollback:**
+  - `veriknot-storage`: tabel `flow_versions` otomatis mencatat versi baru saat YAML berubah + `restore_flow_version`.
+  - `veriknot-server` & `web/`: endpoint `/api/v1/flows/{id}/versions` & `/restore`, serta `VersionHistoryModal` dengan diff YAML baris-per-baris dan tombol Restore.
+- **Incident Management & Status Page Branding (`/status`):**
+  - `veriknot-storage` & `veriknot-scheduler`: tabel `incidents`, `incident_updates`, `app_settings`; insiden otomatis dibuat saat alert `FAILURE` dan otomatis `resolved` saat `RECOVERY`.
+  - `veriknot-server` & `web/`: endpoint `/api/v1/incidents*` & `/api/v1/status/config`, tab Settings **Incidents & Status**, serta branding & timeline insiden pada `/status`.
+- **Security, Audit Log & Production Stack:**
+  - `veriknot-server` & `veriknot-cli`: flag `--cookie-secure`, rate limit login per-IP, limit body per rute (`/import`, `/run`), dan `audit_logs` (`GET /api/v1/audit` + tab Settings **Audit Log**).
+  - `docker-compose.yml` & `deploy/`: stack produksi siap pakai dengan Caddy TLS proxy, Prometheus scrape config, dan dashboard Grafana bawaan (`deploy/grafana/dashboards/veriknot-overview.json`).
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

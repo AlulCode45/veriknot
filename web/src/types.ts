@@ -217,10 +217,59 @@ export interface FlowStatusEntry {
   recent_runs: StatusHistoryTick[];
 }
 
+export interface StatusPageConfig {
+  title: string;
+  description: string;
+  logo_url?: string | null;
+  show_incidents: boolean;
+}
+
+export interface StoredIncidentUpdate {
+  id: string;
+  incident_id: string;
+  status: 'investigating' | 'identified' | 'monitoring' | 'resolved' | string;
+  message: string;
+  created_at: string;
+}
+
+export interface StoredIncident {
+  id: string;
+  flow_id: string;
+  flow_name?: string | null;
+  title: string;
+  status: 'investigating' | 'identified' | 'monitoring' | 'resolved' | string;
+  severity: 'minor' | 'major' | 'critical' | string;
+  started_at: string;
+  resolved_at?: string | null;
+  updated_at: string;
+  updates: StoredIncidentUpdate[];
+}
+
+export interface StoredFlowVersion {
+  id: string;
+  flow_id: string;
+  version_number: number;
+  dsl_yaml: string;
+  change_note?: string | null;
+  created_at: string;
+}
+
+export interface StoredAuditLog {
+  id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  actor: string;
+  details_json?: Record<string, unknown> | null;
+  created_at: string;
+}
+
 export interface PublicStatusSummary {
   overall_status: 'operational' | 'degraded' | 'outage' | 'unknown' | string;
   window_hours: number;
   generated_at: string;
+  branding?: StatusPageConfig;
+  incidents?: StoredIncident[];
   flows: FlowStatusEntry[];
 }
 

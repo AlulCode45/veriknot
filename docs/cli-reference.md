@@ -107,6 +107,7 @@ Gunakan `--disable-cli-runner` saat menjalankan server di lingkungan bersama (*s
 
 ### Opsi keamanan
 - `--admin-token <TOKEN>` (atau env `VERIKNOT_ADMIN_TOKEN`): mewajibkan token untuk semua `/api/*` kecuali health, status publik, dan auth. Lihat [Security & Hardening](security.md).
+- `--cookie-secure` (atau env `VERIKNOT_COOKIE_SECURE`): menyertakan flag `Secure` pada cookie sesi (aktifkan di balik reverse proxy HTTPS).
 - `--block-private-networks`: menolak target loopback/privat/link-local pada `http_act`, `graphql_act`, `ws_act`, dan navigasi `browser_act`.
 - `--allow-host <HOST>`: mengecualikan host dari `--block-private-networks` (bisa diulang).
 - `--cors-origin <ORIGIN>`: mengizinkan origin lintas-domain (bisa diulang). Default: same-origin saja.

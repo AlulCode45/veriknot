@@ -65,6 +65,9 @@ enum Commands {
         /// Retain run history for this many days before automatic pruning
         #[arg(long, default_value_t = 30, env = "VERIKNOT_RETENTION_DAYS")]
         retention_days: i64,
+        /// Emit Secure flag on session cookies (enable behind HTTPS reverse proxies)
+        #[arg(long, env = "VERIKNOT_COOKIE_SECURE")]
+        cookie_secure: bool,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -133,6 +136,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             watch_dir,
             watch_dir_prune,
             retention_days,
+            cookie_secure,
         } => {
             let storage = Arc::new(Storage::connect(&db).await?);
             if storage.list_flows().await?.is_empty() {
@@ -185,6 +189,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             let opts = veriknot_server::ServerOptions {
                 admin_token,
                 cors_origins,
+                cookie_secure,
             };
             let server_res = veriknot_server::serve_with_options(addr, state, opts).await;
             let _ = shutdown_tx.send(true);

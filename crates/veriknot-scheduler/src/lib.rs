@@ -118,12 +118,57 @@ impl Scheduler {
         Ok(Some(result))
     }
 
+    /// Execute a single node in isolation for interactive debugging.
+    /// Uses `override_dsl_yaml` when provided (to test unsaved canvas edits) and seeds context
+    /// from the default environment and the latest stored run's upstream node outputs.
+    pub async fn run_single_node(
+        &self,
+        flow_id: &str,
+        node_id: &str,
+        override_dsl_yaml: Option<&str>,
+        vars_override: HashMap<String, String>,
+    ) -> Result<veriknot_core::NodeExecutionResult> {
+        let yaml_owned;
+        let yaml: &str = match override_dsl_yaml {
+            Some(y) if !y.trim().is_empty() => y,
+            _ => {
+                let stored = self
+                    .storage
+                    .get_flow(flow_id)
+                    .await?
+                    .ok_or_else(|| anyhow!("Flow '{flow_id}' not found"))?;
+                yaml_owned = stored.dsl_yaml;
+                &yaml_owned
+            }
+        };
+
+        let spec = parse_flow_yaml(yaml)?;
+        let (env, secrets) = self.storage.resolve_default_environment().await?;
+        let seed_results = match self.storage.list_runs(flow_id, 1).await?.first() {
+            Some(latest) => self
+                .storage
+                .get_run(&latest.id)
+                .await?
+                .map(|r| r.nodes)
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+
+        let _permit = self.concurrency.acquire().await?;
+        self.executor
+            .execute_single_node(&spec, node_id, env, secrets, vars_override, &seed_results)
+            .await
+    }
+
     async fn process_alerts(&self, flow_name: &str, result: &FlowRunResult) -> Result<()> {
         let rules = self.storage.list_alert_rules_for_flow(&result.flow_id).await?;
         let active_window = self
             .storage
             .find_active_maintenance_window(&result.flow_id, Utc::now())
             .await?;
+
+        let summary = build_failure_summary(result);
+        let mut incident_checked = false;
 
         for rule in rules {
             let (new_count, new_state, maybe_event) = evaluate_alert_transition(
@@ -160,6 +205,49 @@ impl Scheduler {
                     continue;
                 }
 
+                if !incident_checked {
+                    incident_checked = true;
+                    match event_type {
+                        AlertEventType::Failure => {
+                            if self
+                                .storage
+                                .find_open_incident_for_flow(&result.flow_id)
+                                .await?
+                                .is_none()
+                            {
+                                let _ = self
+                                    .storage
+                                    .create_incident(
+                                        &result.flow_id,
+                                        &format!("{flow_name} is failing"),
+                                        "major",
+                                        &format!("Automated detection: {summary}"),
+                                    )
+                                    .await?;
+                            }
+                        }
+                        AlertEventType::Recovery => {
+                            if let Some(open_inc) = self
+                                .storage
+                                .find_open_incident_for_flow(&result.flow_id)
+                                .await?
+                            {
+                                let _ = self
+                                    .storage
+                                    .add_incident_update(
+                                        &open_inc.id,
+                                        "resolved",
+                                        &format!(
+                                            "Automated recovery: checks passed in {}ms",
+                                            result.duration_ms
+                                        ),
+                                    )
+                                    .await?;
+                            }
+                        }
+                    }
+                }
+
                 let Some(channel) = self.storage.get_alert_channel(&rule.channel_id).await? else {
                     continue;
                 };
@@ -167,14 +255,13 @@ impl Scheduler {
                     continue;
                 }
 
-                let summary = build_failure_summary(result);
                 let payload = AlertPayload {
                     flow_id: result.flow_id.clone(),
                     flow_name: flow_name.to_string(),
                     run_id: result.run_id.clone(),
                     event_type,
                     duration_ms: result.duration_ms,
-                    summary,
+                    summary: summary.clone(),
                 };
 
                 let (delivery_status, error_message) =
@@ -499,5 +586,101 @@ edges: []
             .unwrap();
         assert_eq!(res.status, RunStatus::Failed);
         assert_eq!(delivered.load(Ordering::SeqCst), 0);
+        // Suppressed failure must not open an incident
+        assert!(sched
+            .storage
+            .find_open_incident_for_flow("mw-test-flow")
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn auto_incident_opens_on_failure_and_resolves_on_recovery() {
+        use axum::{routing::get, Router};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::net::TcpListener;
+        use veriknot_core::parse_flow_yaml;
+
+        let failing = Arc::new(AtomicBool::new(true));
+        let fail_flag = failing.clone();
+        let app = Router::new().route(
+            "/health",
+            get(move || {
+                let f = fail_flag.clone();
+                async move {
+                    if f.load(Ordering::SeqCst) {
+                        (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "down")
+                    } else {
+                        (axum::http::StatusCode::OK, "up")
+                    }
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let yaml = format!(
+            r#"
+schema_version: 1
+id: inc-auto-flow
+name: "Checkout API"
+nodes:
+  - id: check
+    type: http_act
+    config:
+      method: GET
+      url: "http://{addr}/health"
+    assertions:
+      - type: status_code
+        expect: 200
+edges: []
+"#
+        );
+        let spec = parse_flow_yaml(&yaml).unwrap();
+        storage.upsert_flow(&spec, &yaml, true).await.unwrap();
+        storage
+            .upsert_alert_channel(
+                "ch-inc",
+                "Hook",
+                "webhook",
+                &serde_json::json!({ "url": format!("http://{addr}/noop") }),
+                true,
+            )
+            .await
+            .unwrap();
+        storage
+            .upsert_alert_rule("rule-inc", "inc-auto-flow", "ch-inc", 1, true)
+            .await
+            .unwrap();
+
+        let sched = Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 2);
+        sched
+            .run_once_for_flow("inc-auto-flow", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        let open_inc = storage
+            .find_open_incident_for_flow("inc-auto-flow")
+            .await
+            .unwrap()
+            .expect("incident should open on failure");
+        assert_eq!(open_inc.status, "investigating");
+
+        failing.store(false, Ordering::SeqCst);
+        sched
+            .run_once_for_flow("inc-auto-flow", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert!(storage
+            .find_open_incident_for_flow("inc-auto-flow")
+            .await
+            .unwrap()
+            .is_none());
+        let all = storage.list_incidents(10, true).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].status, "resolved");
+        assert_eq!(all[0].updates.len(), 2);
     }
 }

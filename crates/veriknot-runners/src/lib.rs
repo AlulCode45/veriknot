@@ -823,4 +823,68 @@ edges:
         let warn_tls = crate::net::evaluate_tls_expiry(5, 14);
         assert!(!warn_tls.passed);
     }
+
+    #[tokio::test]
+    async fn execute_single_node_uses_seeded_upstream_extracts() {
+        let base_url = spawn_mock_server().await;
+        let yaml = format!(
+            r#"
+schema_version: 1
+id: single-node-test
+name: "Single Node Test"
+nodes:
+  - id: login
+    type: http_act
+    config:
+      method: POST
+      url: "{base_url}/api/login"
+  - id: me
+    type: http_act
+    config:
+      method: GET
+      url: "{base_url}/api/me"
+      headers:
+        Authorization: "Bearer {{{{nodes.login.extract.token}}}}"
+    assertions:
+      - type: status_code
+        expect: 200
+      - type: regex
+        target: body
+        pattern: '"role"\s*:\s*"admin"'
+edges:
+  - from: login
+    source_port: pass
+    to: me
+"#
+        );
+        let flow = parse_flow_yaml(&yaml).unwrap();
+        let mut extracted = HashMap::new();
+        extracted.insert("token".into(), "jwt-mock-999".into());
+        let seed_prev = veriknot_core::NodeExecutionResult {
+            node_id: "login".into(),
+            node_type: "http_act".into(),
+            status: RunStatus::Passed,
+            duration_ms: 10,
+            attempts: 1,
+            output: Some(veriknot_core::NodeOutput::default()),
+            extracted,
+            assertions: Vec::new(),
+            error: None,
+        };
+
+        let res = FlowExecutor::new()
+            .execute_single_node(
+                &flow,
+                "me",
+                HashMap::new(),
+                HashMap::new(),
+                HashMap::new(),
+                &[seed_prev],
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Passed);
+        assert_eq!(res.assertions.len(), 2);
+        assert!(res.assertions.iter().all(|a| a.passed));
+    }
 }

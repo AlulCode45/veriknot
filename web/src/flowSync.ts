@@ -9,6 +9,7 @@ export interface GraphCallbacks {
   running?: boolean;
   runningNodeId?: string | null;
   onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
+  onRunNode?: (nodeId: string) => void;
   onDuplicateNode?: (nodeId: string) => void;
   onDeleteNode?: (nodeId: string) => void;
   onToggleDisableNode?: (nodeId: string) => void;
@@ -62,6 +63,7 @@ export function flowSpecToGraph(
       connectedPorts: connectedByNode.get(n.id) ?? [],
       readOnly: callbacks.readOnly,
       onAddFromPort: callbacks.onAddFromPort,
+      onRunNode: callbacks.onRunNode,
       onDuplicateNode: callbacks.onDuplicateNode,
       onDeleteNode: callbacks.onDeleteNode,
       onToggleDisableNode: callbacks.onToggleDisableNode,

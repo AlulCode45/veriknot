@@ -8,8 +8,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
 use std::str::FromStr;
+use uuid::Uuid;
 use vault::SecretVault;
-use veriknot_core::{FlowRunResult, FlowSpec, RunStatus};
+use veriknot_core::{parse_flow_yaml, FlowRunResult, FlowSpec, RunStatus};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredFlow {
@@ -72,10 +73,75 @@ pub struct FlowStatusEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredFlowVersion {
+    pub id: String,
+    pub flow_id: String,
+    pub version_number: i64,
+    pub dsl_yaml: String,
+    pub change_note: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredIncidentUpdate {
+    pub id: String,
+    pub incident_id: String,
+    pub status: String,
+    pub message: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredIncident {
+    pub id: String,
+    pub flow_id: String,
+    pub flow_name: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub severity: String,
+    pub started_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub updated_at: DateTime<Utc>,
+    pub updates: Vec<StoredIncidentUpdate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatusPageConfig {
+    pub title: String,
+    pub description: String,
+    pub logo_url: Option<String>,
+    pub show_incidents: bool,
+}
+
+impl Default for StatusPageConfig {
+    fn default() -> Self {
+        Self {
+            title: "VeriKnot Status".to_string(),
+            description: "Real-time synthetic monitoring and service health".to_string(),
+            logo_url: None,
+            show_incidents: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredAuditLog {
+    pub id: String,
+    pub action: String,
+    pub resource_type: String,
+    pub resource_id: String,
+    pub actor: String,
+    pub details_json: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublicStatusSummary {
     pub overall_status: String,
     pub window_hours: i64,
     pub generated_at: DateTime<Utc>,
+    pub branding: StatusPageConfig,
+    pub incidents: Vec<StoredIncident>,
     pub flows: Vec<FlowStatusEntry>,
 }
 
@@ -214,9 +280,142 @@ impl Storage {
         .execute(&self.pool)
         .await?;
 
+        self.maybe_record_flow_version(&spec.id, dsl_yaml, None, &now_str)
+            .await?;
+
         self.get_flow(&spec.id)
             .await?
             .context("flow must exist immediately after upsert")
+    }
+
+    async fn maybe_record_flow_version(
+        &self,
+        flow_id: &str,
+        dsl_yaml: &str,
+        change_note: Option<&str>,
+        now_str: &str,
+    ) -> Result<()> {
+        let latest = sqlx::query(
+            "SELECT version_number, dsl_yaml FROM flow_versions WHERE flow_id = ?1 ORDER BY version_number DESC LIMIT 1",
+        )
+        .bind(flow_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let next_version = match latest {
+            Some(row) => {
+                let prev_yaml: String = row.try_get("dsl_yaml")?;
+                let prev_num: i64 = row.try_get("version_number")?;
+                if prev_yaml == dsl_yaml && change_note.is_none() {
+                    return Ok(());
+                }
+                prev_num + 1
+            }
+            None => 1,
+        };
+
+        sqlx::query(
+            r#"
+            INSERT INTO flow_versions (id, flow_id, version_number, dsl_yaml, change_note, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(flow_id)
+        .bind(next_version)
+        .bind(dsl_yaml)
+        .bind(change_note)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn list_flow_versions(
+        &self,
+        flow_id: &str,
+        limit: i64,
+    ) -> Result<Vec<StoredFlowVersion>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, flow_id, version_number, dsl_yaml, change_note, created_at
+            FROM flow_versions
+            WHERE flow_id = ?1
+            ORDER BY version_number DESC
+            LIMIT ?2
+            "#,
+        )
+        .bind(flow_id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter().map(row_to_flow_version).collect()
+    }
+
+    pub async fn get_flow_version(
+        &self,
+        flow_id: &str,
+        version_id: &str,
+    ) -> Result<Option<StoredFlowVersion>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, flow_id, version_number, dsl_yaml, change_note, created_at
+            FROM flow_versions
+            WHERE flow_id = ?1 AND id = ?2
+            "#,
+        )
+        .bind(flow_id)
+        .bind(version_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(row_to_flow_version).transpose()
+    }
+
+    pub async fn restore_flow_version(
+        &self,
+        flow_id: &str,
+        version_id: &str,
+    ) -> Result<Option<StoredFlow>> {
+        let Some(ver) = self.get_flow_version(flow_id, version_id).await? else {
+            return Ok(None);
+        };
+        let Some(existing) = self.get_flow(flow_id).await? else {
+            return Ok(None);
+        };
+        let spec = parse_flow_yaml(&ver.dsl_yaml)?;
+        let now_str = Utc::now().to_rfc3339();
+        let cron_expr = spec.schedule.as_ref().map(|s| s.cron.clone());
+        let overlap_policy = spec
+            .schedule
+            .as_ref()
+            .map(|s| s.overlap_policy.clone())
+            .unwrap_or_else(|| "skip_if_running".to_string());
+
+        sqlx::query(
+            r#"
+            UPDATE flows
+            SET name = ?2, description = ?3, dsl_yaml = ?4, cron_expr = ?5, overlap_policy = ?6, updated_at = ?7
+            WHERE id = ?1
+            "#,
+        )
+        .bind(flow_id)
+        .bind(&spec.name)
+        .bind(&spec.description)
+        .bind(&ver.dsl_yaml)
+        .bind(&cron_expr)
+        .bind(&overlap_policy)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        let note = format!("Restored from v{}", ver.version_number);
+        self.maybe_record_flow_version(flow_id, &ver.dsl_yaml, Some(&note), &now_str)
+            .await?;
+        let _ = existing;
+        self.get_flow(flow_id).await
     }
 
     pub async fn get_flow(&self, id: &str) -> Result<Option<StoredFlow>> {
@@ -556,10 +755,19 @@ impl Storage {
             "unknown"
         };
 
+        let branding = self.get_status_page_config().await?;
+        let incidents = if branding.show_incidents {
+            self.list_incidents(10, true).await?
+        } else {
+            Vec::new()
+        };
+
         Ok(PublicStatusSummary {
             overall_status: overall_status.to_string(),
             window_hours: window_hours.max(1),
             generated_at: Utc::now(),
+            branding,
+            incidents,
             flows: entries,
         })
     }
@@ -876,6 +1084,368 @@ impl Storage {
             None => Ok((HashMap::new(), HashMap::new())),
         }
     }
+
+    pub async fn list_incidents(
+        &self,
+        limit: i64,
+        include_resolved: bool,
+    ) -> Result<Vec<StoredIncident>> {
+        let sql = if include_resolved {
+            r#"
+            SELECT i.id, i.flow_id, f.name AS flow_name, i.title, i.status, i.severity, i.started_at, i.resolved_at, i.updated_at
+            FROM incidents i
+            LEFT JOIN flows f ON f.id = i.flow_id
+            ORDER BY CASE WHEN i.status = 'resolved' THEN 1 ELSE 0 END ASC, i.started_at DESC
+            LIMIT ?1
+            "#
+        } else {
+            r#"
+            SELECT i.id, i.flow_id, f.name AS flow_name, i.title, i.status, i.severity, i.started_at, i.resolved_at, i.updated_at
+            FROM incidents i
+            LEFT JOIN flows f ON f.id = i.flow_id
+            WHERE i.status != 'resolved'
+            ORDER BY i.started_at DESC
+            LIMIT ?1
+            "#
+        };
+        let rows = sqlx::query(sql)
+            .bind(limit.clamp(1, 200))
+            .fetch_all(&self.pool)
+            .await?;
+
+        let mut incidents = Vec::with_capacity(rows.len());
+        for r in rows {
+            let mut inc = row_to_incident(r)?;
+            inc.updates = self.list_incident_updates(&inc.id).await?;
+            incidents.push(inc);
+        }
+        Ok(incidents)
+    }
+
+    pub async fn get_incident(&self, incident_id: &str) -> Result<Option<StoredIncident>> {
+        let row = sqlx::query(
+            r#"
+            SELECT i.id, i.flow_id, f.name AS flow_name, i.title, i.status, i.severity, i.started_at, i.resolved_at, i.updated_at
+            FROM incidents i
+            LEFT JOIN flows f ON f.id = i.flow_id
+            WHERE i.id = ?1
+            "#,
+        )
+        .bind(incident_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => {
+                let mut inc = row_to_incident(r)?;
+                inc.updates = self.list_incident_updates(&inc.id).await?;
+                Ok(Some(inc))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub async fn find_open_incident_for_flow(
+        &self,
+        flow_id: &str,
+    ) -> Result<Option<StoredIncident>> {
+        let row = sqlx::query(
+            r#"
+            SELECT i.id, i.flow_id, f.name AS flow_name, i.title, i.status, i.severity, i.started_at, i.resolved_at, i.updated_at
+            FROM incidents i
+            LEFT JOIN flows f ON f.id = i.flow_id
+            WHERE i.flow_id = ?1 AND i.status != 'resolved'
+            ORDER BY i.started_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(flow_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => {
+                let mut inc = row_to_incident(r)?;
+                inc.updates = self.list_incident_updates(&inc.id).await?;
+                Ok(Some(inc))
+            }
+            None => Ok(None),
+        }
+    }
+
+    async fn list_incident_updates(&self, incident_id: &str) -> Result<Vec<StoredIncidentUpdate>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, incident_id, status, message, created_at
+            FROM incident_updates
+            WHERE incident_id = ?1
+            ORDER BY created_at ASC
+            "#,
+        )
+        .bind(incident_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|r| {
+                let created: String = r.try_get("created_at")?;
+                Ok(StoredIncidentUpdate {
+                    id: r.try_get("id")?,
+                    incident_id: r.try_get("incident_id")?,
+                    status: r.try_get("status")?,
+                    message: r.try_get("message")?,
+                    created_at: DateTime::parse_from_rfc3339(&created)?.with_timezone(&Utc),
+                })
+            })
+            .collect()
+    }
+
+    pub async fn create_incident(
+        &self,
+        flow_id: &str,
+        title: &str,
+        severity: &str,
+        message: &str,
+    ) -> Result<StoredIncident> {
+        let id = Uuid::new_v4().to_string();
+        let now_str = Utc::now().to_rfc3339();
+        let norm_sev = match severity {
+            "minor" | "major" | "critical" => severity,
+            _ => "major",
+        };
+        sqlx::query(
+            r#"
+            INSERT INTO incidents (id, flow_id, title, status, severity, started_at, resolved_at, updated_at)
+            VALUES (?1, ?2, ?3, 'investigating', ?4, ?5, NULL, ?5)
+            "#,
+        )
+        .bind(&id)
+        .bind(flow_id)
+        .bind(title)
+        .bind(norm_sev)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO incident_updates (id, incident_id, status, message, created_at)
+            VALUES (?1, ?2, 'investigating', ?3, ?4)
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&id)
+        .bind(message)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        self.get_incident(&id)
+            .await?
+            .context("incident must exist immediately after create")
+    }
+
+    pub async fn add_incident_update(
+        &self,
+        incident_id: &str,
+        status: &str,
+        message: &str,
+    ) -> Result<Option<StoredIncident>> {
+        if self.get_incident(incident_id).await?.is_none() {
+            return Ok(None);
+        }
+        let now_str = Utc::now().to_rfc3339();
+        let norm_status = match status {
+            "investigating" | "identified" | "monitoring" | "resolved" => status,
+            _ => "investigating",
+        };
+        let resolved_at: Option<&str> = if norm_status == "resolved" {
+            Some(now_str.as_str())
+        } else {
+            None
+        };
+
+        sqlx::query(
+            r#"
+            INSERT INTO incident_updates (id, incident_id, status, message, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(incident_id)
+        .bind(norm_status)
+        .bind(message)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        sqlx::query(
+            r#"
+            UPDATE incidents
+            SET status = ?2, resolved_at = ?3, updated_at = ?4
+            WHERE id = ?1
+            "#,
+        )
+        .bind(incident_id)
+        .bind(norm_status)
+        .bind(resolved_at)
+        .bind(&now_str)
+        .execute(&self.pool)
+        .await?;
+
+        self.get_incident(incident_id).await
+    }
+
+    pub async fn delete_incident(&self, incident_id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM incidents WHERE id = ?1")
+            .bind(incident_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn get_status_page_config(&self) -> Result<StatusPageConfig> {
+        let raw: Option<String> =
+            sqlx::query_scalar("SELECT value_json FROM app_settings WHERE key = 'status_page'")
+                .fetch_optional(&self.pool)
+                .await?;
+        match raw {
+            Some(json_str) => Ok(serde_json::from_str(&json_str).unwrap_or_default()),
+            None => Ok(StatusPageConfig::default()),
+        }
+    }
+
+    pub async fn save_status_page_config(&self, cfg: &StatusPageConfig) -> Result<()> {
+        let now_str = Utc::now().to_rfc3339();
+        let json_str = serde_json::to_string(cfg)?;
+        sqlx::query(
+            r#"
+            INSERT INTO app_settings (key, value_json, updated_at)
+            VALUES ('status_page', ?1, ?2)
+            ON CONFLICT(key) DO UPDATE SET
+                value_json = excluded.value_json,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(json_str)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn record_audit_log(
+        &self,
+        action: &str,
+        resource_type: &str,
+        resource_id: &str,
+        actor: &str,
+        details: Option<serde_json::Value>,
+    ) -> Result<()> {
+        let now_str = Utc::now().to_rfc3339();
+        let details_str = details.map(|v| serde_json::to_string(&v)).transpose()?;
+        sqlx::query(
+            r#"
+            INSERT INTO audit_logs (id, action, resource_type, resource_id, actor, details_json, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "#,
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(action)
+        .bind(resource_type)
+        .bind(resource_id)
+        .bind(actor)
+        .bind(details_str)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_audit_logs(
+        &self,
+        limit: i64,
+        resource_type: Option<&str>,
+    ) -> Result<Vec<StoredAuditLog>> {
+        let rows = if let Some(rt) = resource_type.filter(|s| !s.trim().is_empty()) {
+            sqlx::query(
+                r#"
+                SELECT id, action, resource_type, resource_id, actor, details_json, created_at
+                FROM audit_logs
+                WHERE resource_type = ?1
+                ORDER BY created_at DESC
+                LIMIT ?2
+                "#,
+            )
+            .bind(rt)
+            .bind(limit.clamp(1, 500))
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query(
+                r#"
+                SELECT id, action, resource_type, resource_id, actor, details_json, created_at
+                FROM audit_logs
+                ORDER BY created_at DESC
+                LIMIT ?1
+                "#,
+            )
+            .bind(limit.clamp(1, 500))
+            .fetch_all(&self.pool)
+            .await?
+        };
+
+        rows.into_iter()
+            .map(|r| {
+                let created: String = r.try_get("created_at")?;
+                let details_raw: Option<String> = r.try_get("details_json")?;
+                let details_json = details_raw
+                    .map(|s| serde_json::from_str(&s))
+                    .transpose()?;
+                Ok(StoredAuditLog {
+                    id: r.try_get("id")?,
+                    action: r.try_get("action")?,
+                    resource_type: r.try_get("resource_type")?,
+                    resource_id: r.try_get("resource_id")?,
+                    actor: r.try_get("actor")?,
+                    details_json,
+                    created_at: DateTime::parse_from_rfc3339(&created)?.with_timezone(&Utc),
+                })
+            })
+            .collect()
+    }
+}
+
+fn row_to_flow_version(r: sqlx::sqlite::SqliteRow) -> Result<StoredFlowVersion> {
+    let created: String = r.try_get("created_at")?;
+    Ok(StoredFlowVersion {
+        id: r.try_get("id")?,
+        flow_id: r.try_get("flow_id")?,
+        version_number: r.try_get("version_number")?,
+        dsl_yaml: r.try_get("dsl_yaml")?,
+        change_note: r.try_get("change_note")?,
+        created_at: DateTime::parse_from_rfc3339(&created)?.with_timezone(&Utc),
+    })
+}
+
+fn row_to_incident(r: sqlx::sqlite::SqliteRow) -> Result<StoredIncident> {
+    let started: String = r.try_get("started_at")?;
+    let resolved: Option<String> = r.try_get("resolved_at")?;
+    let updated: String = r.try_get("updated_at")?;
+    Ok(StoredIncident {
+        id: r.try_get("id")?,
+        flow_id: r.try_get("flow_id")?,
+        flow_name: r.try_get("flow_name")?,
+        title: r.try_get("title")?,
+        status: r.try_get("status")?,
+        severity: r.try_get("severity")?,
+        started_at: DateTime::parse_from_rfc3339(&started)?.with_timezone(&Utc),
+        resolved_at: resolved
+            .map(|s| DateTime::parse_from_rfc3339(&s).map(|dt| dt.with_timezone(&Utc)))
+            .transpose()?,
+        updated_at: DateTime::parse_from_rfc3339(&updated)?.with_timezone(&Utc),
+        updates: Vec::new(),
+    })
 }
 
 fn run_status_str(status: RunStatus) -> &'static str {
@@ -1138,5 +1708,104 @@ edges: []
             .await
             .unwrap()
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn storage_versions_incidents_branding_and_audit_logs() {
+        let storage = Storage::in_memory().await.unwrap();
+        let yaml_v1 = r#"
+schema_version: 1
+id: ver-flow
+name: "Versioned Flow"
+nodes:
+  - id: ping
+    type: http_act
+    config:
+      method: GET
+      url: "https://example.com/v1"
+edges: []
+"#;
+        let yaml_v2 = yaml_v1.replace("/v1", "/v2");
+        let spec1 = parse_flow_yaml(yaml_v1).unwrap();
+        let spec2 = parse_flow_yaml(&yaml_v2).unwrap();
+
+        storage.upsert_flow(&spec1, yaml_v1, true).await.unwrap();
+        // Identical save should not create a duplicate version
+        storage.upsert_flow(&spec1, yaml_v1, true).await.unwrap();
+        // Modified save creates v2
+        storage.upsert_flow(&spec2, &yaml_v2, true).await.unwrap();
+
+        let versions = storage.list_flow_versions("ver-flow", 20).await.unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].version_number, 2);
+        assert_eq!(versions[1].version_number, 1);
+
+        // Restore v1 -> creates v3 with restore note
+        let restored = storage
+            .restore_flow_version("ver-flow", &versions[1].id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(restored.dsl_yaml.contains("/v1"));
+        let versions_after = storage.list_flow_versions("ver-flow", 20).await.unwrap();
+        assert_eq!(versions_after.len(), 3);
+        assert_eq!(
+            versions_after[0].change_note.as_deref(),
+            Some("Restored from v1")
+        );
+
+        // Incidents lifecycle
+        let inc = storage
+            .create_incident("ver-flow", "API degraded", "major", "502 from edge")
+            .await
+            .unwrap();
+        assert_eq!(inc.status, "investigating");
+        assert_eq!(inc.updates.len(), 1);
+        assert!(storage
+            .find_open_incident_for_flow("ver-flow")
+            .await
+            .unwrap()
+            .is_some());
+
+        let resolved = storage
+            .add_incident_update(&inc.id, "resolved", "Upstream recovered")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(resolved.status, "resolved");
+        assert!(resolved.resolved_at.is_some());
+        assert_eq!(resolved.updates.len(), 2);
+        assert!(storage
+            .find_open_incident_for_flow("ver-flow")
+            .await
+            .unwrap()
+            .is_none());
+
+        // Branding config
+        let cfg = StatusPageConfig {
+            title: "Acme Cloud Status".into(),
+            description: "Production API & Edge".into(),
+            logo_url: Some("https://example.com/logo.png".into()),
+            show_incidents: true,
+        };
+        storage.save_status_page_config(&cfg).await.unwrap();
+        let pub_status = storage.get_public_status(24, 30).await.unwrap();
+        assert_eq!(pub_status.branding.title, "Acme Cloud Status");
+        assert_eq!(pub_status.incidents.len(), 1);
+
+        // Audit logs
+        storage
+            .record_audit_log(
+                "flow.restore_version",
+                "flow",
+                "ver-flow",
+                "admin",
+                Some(serde_json::json!({ "version": 1 })),
+            )
+            .await
+            .unwrap();
+        let logs = storage.list_audit_logs(20, Some("flow")).await.unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].action, "flow.restore_version");
     }
 }

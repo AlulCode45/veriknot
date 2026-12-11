@@ -4,12 +4,17 @@ import type {
   FlowRunResult,
   FlowTemplate,
   ImportFlowResponse,
+  NodeExecutionResult,
   PublicStatusSummary,
   RunEvent,
+  StatusPageConfig,
   StoredAlertChannel,
   StoredAlertRule,
+  StoredAuditLog,
   StoredEnvironment,
   StoredFlow,
+  StoredFlowVersion,
+  StoredIncident,
   StoredMaintenanceWindow,
   StoredRunSummary,
 } from './types';
@@ -121,6 +126,57 @@ export const api = {
     }),
   getMetrics: (flowId: string, hours = 24) =>
     requestJson<FlowMetrics>(`/api/v1/flows/${encodeURIComponent(flowId)}/metrics?hours=${hours}`),
+  runSingleNode: (flowId: string, nodeId: string, dslYaml?: string) =>
+    requestJson<NodeExecutionResult>(
+      `/api/v1/flows/${encodeURIComponent(flowId)}/nodes/${encodeURIComponent(nodeId)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(dslYaml ? { dsl_yaml: dslYaml } : {}),
+      }
+    ),
+  listFlowVersions: (flowId: string, limit = 50) =>
+    requestJson<StoredFlowVersion[]>(
+      `/api/v1/flows/${encodeURIComponent(flowId)}/versions?limit=${limit}`
+    ),
+  restoreFlowVersion: (flowId: string, versionId: string) =>
+    requestJson<StoredFlow>(
+      `/api/v1/flows/${encodeURIComponent(flowId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { method: 'POST' }
+    ),
+  listIncidents: (includeResolved = true, limit = 50) =>
+    requestJson<StoredIncident[]>(
+      `/api/v1/incidents?include_resolved=${includeResolved}&limit=${limit}`
+    ),
+  createIncident: (payload: {
+    flow_id: string;
+    title: string;
+    severity: string;
+    message: string;
+  }) =>
+    requestJson<StoredIncident>('/api/v1/incidents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  addIncidentUpdate: (incidentId: string, status: string, message: string) =>
+    requestJson<StoredIncident>(`/api/v1/incidents/${encodeURIComponent(incidentId)}/updates`, {
+      method: 'POST',
+      body: JSON.stringify({ status, message }),
+    }),
+  deleteIncident: (incidentId: string) =>
+    requestJson<{ deleted: boolean }>(`/api/v1/incidents/${encodeURIComponent(incidentId)}`, {
+      method: 'DELETE',
+    }),
+  getStatusPageConfig: () => requestJson<StatusPageConfig>('/api/v1/status/config'),
+  saveStatusPageConfig: (cfg: StatusPageConfig) =>
+    requestJson<StatusPageConfig>('/api/v1/status/config', {
+      method: 'POST',
+      body: JSON.stringify(cfg),
+    }),
+  listAuditLogs: (limit = 100, resourceType?: string) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (resourceType) qs.set('resource_type', resourceType);
+    return requestJson<StoredAuditLog[]>(`/api/v1/audit?${qs.toString()}`);
+  },
   getPublicStatus: (hours = 24) =>
     requestJson<PublicStatusSummary>(`/api/v1/status?hours=${hours}`),
   authStatus: () => requestJson<AuthStatus>('/api/v1/auth/status'),

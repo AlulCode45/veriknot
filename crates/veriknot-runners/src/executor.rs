@@ -128,6 +128,57 @@ impl FlowExecutor {
         self.execute_with_events(flow, env, secrets, None).await
     }
 
+    /// Execute a single node in isolation, seeding context from `arrange` nodes,
+    /// optional `seed_vars`, and upstream `seed_results` (e.g. from the latest run).
+    pub async fn execute_single_node(
+        &self,
+        flow: &FlowSpec,
+        node_id: &str,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+        seed_vars: HashMap<String, String>,
+        seed_results: &[NodeExecutionResult],
+    ) -> Result<NodeExecutionResult> {
+        let node = flow
+            .nodes
+            .iter()
+            .find(|n| n.id == node_id)
+            .ok_or_else(|| anyhow::anyhow!("Node '{node_id}' not found in flow '{}'", flow.id))?;
+
+        let mut ctx = ExecutionContext::new(env, secrets);
+        for n in &flow.nodes {
+            if n.node_type == "arrange" {
+                if let Some(vars) = n.config.get("vars").and_then(|v| v.as_object()) {
+                    for (k, v) in vars {
+                        if let Some(s) = v.as_str() {
+                            ctx.vars.insert(k.clone(), ctx.interpolate_str(s));
+                        } else {
+                            ctx.vars.insert(k.clone(), v.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        ctx.vars.extend(seed_vars);
+
+        for prev in seed_results {
+            if prev.node_id == node_id {
+                continue;
+            }
+            if let Some(ref out) = prev.output {
+                ctx.node_outputs.insert(prev.node_id.clone(), out.clone());
+                ctx.last_node_id = Some(prev.node_id.clone());
+            }
+            if !prev.extracted.is_empty() {
+                ctx.extracted
+                    .insert(prev.node_id.clone(), prev.extracted.clone());
+            }
+        }
+
+        let retry_policy = flow.retry_policy.clone().unwrap_or_default();
+        Ok(self.execute_node_with_retry(node, &mut ctx, &retry_policy).await)
+    }
+
     pub async fn execute_with_events(
         &self,
         flow: &FlowSpec,

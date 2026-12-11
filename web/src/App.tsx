@@ -33,6 +33,7 @@ import { SettingsView } from './components/settings/SettingsView';
 import { YamlModal } from './components/settings/YamlModal';
 import { TemplateGalleryModal } from './components/modals/TemplateGalleryModal';
 import { ImportModal } from './components/modals/ImportModal';
+import { VersionHistoryModal } from './components/modals/VersionHistoryModal';
 import { FlowSidebar } from './components/shell/FlowSidebar';
 import { Header, type MainTab, type SaveState } from './components/shell/Header';
 import { ToastStack, type ToastItem } from './components/ui/Toast';
@@ -87,6 +88,7 @@ function StudioInner() {
   const [yamlModalOpen, setYamlModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
@@ -473,6 +475,45 @@ function StudioInner() {
     [parsedSpec, pickerTarget, updateSpec]
   );
 
+  const handleRunSingleNode = useCallback(
+    async (nodeId: string) => {
+      const flowId = selectedFlowId ?? parsedSpec?.id;
+      if (!flowId || !parsedSpec) return;
+      if (running || runningNodeId) return;
+      setRunningNodeId(nodeId);
+      setViewingHistoricalRun(false);
+      try {
+        const res = await api.runSingleNode(flowId, nodeId, yamlText);
+        setCanvasRunOverlay((prev) => {
+          const base: FlowRunResult = prev ?? {
+            run_id: `node-${Date.now()}`,
+            flow_id: flowId,
+            status: res.status,
+            duration_ms: res.duration_ms,
+            started_at: new Date().toISOString(),
+            finished_at: new Date().toISOString(),
+            nodes: [],
+          };
+          return {
+            ...base,
+            nodes: [...base.nodes.filter((n) => n.node_id !== nodeId), res],
+          };
+        });
+        pushToast(
+          res.status === 'PASSED' ? 'success' : 'error',
+          res.status === 'PASSED'
+            ? `Step "${nodeId}" passed (${res.duration_ms} ms)`
+            : `Step "${nodeId}" ${res.status.toLowerCase()} (${res.duration_ms} ms)`
+        );
+      } catch (err) {
+        pushToast('error', `Step run error: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setRunningNodeId(null);
+      }
+    },
+    [parsedSpec, pushToast, running, runningNodeId, selectedFlowId, yamlText]
+  );
+
   // Sync YAML -> React Flow graph
   useEffect(() => {
     if (!parsedSpec) return;
@@ -482,6 +523,7 @@ function StudioInner() {
       runningNodeId,
       onAddFromPort: (sourceNodeId, port) =>
         setPickerTarget({ kind: 'port', sourceNodeId, port }),
+      onRunNode: (nodeId) => void handleRunSingleNode(nodeId),
       onDuplicateNode: handleDuplicateNode,
       onDeleteNode: handleDeleteNode,
       onToggleDisableNode: handleToggleDisableNode,
@@ -506,6 +548,7 @@ function StudioInner() {
     viewingHistoricalRun,
     running,
     runningNodeId,
+    handleRunSingleNode,
     handleDeleteEdge,
     handleDeleteNode,
     handleDuplicateNode,
@@ -800,6 +843,7 @@ function StudioInner() {
       { id: 'tidy', category: 'Canvas', label: 'Tidy up layout', run: handleTidyUp },
       { id: 'add', category: 'Canvas', label: 'Add step', run: () => setPickerTarget({ kind: 'canvas' }) },
       { id: 'yaml', category: 'View', label: 'Edit as YAML', run: () => setYamlModalOpen(true) },
+      { id: 'versions', category: 'View', label: 'Version history', run: () => setVersionHistoryOpen(true) },
       { id: 'runs', category: 'View', label: 'Open Runs tab', run: () => setActiveTab('runs') },
       {
         id: 'theme',
@@ -865,6 +909,7 @@ function StudioInner() {
         onSave={() => void handleSave()}
         onOpenPalette={() => setPaletteOpen(true)}
         onEditYaml={() => setYamlModalOpen(true)}
+        onOpenVersionHistory={() => setVersionHistoryOpen(true)}
         onOpenImport={() => setImportModalOpen(true)}
         onExportYaml={handleExportYaml}
         onDuplicateFlow={handleDuplicateCurrentFlow}
@@ -1201,6 +1246,7 @@ function StudioInner() {
         {activeTab === 'settings' && (
           <SettingsView
             flowId={selectedFlowId}
+            flows={flows}
             spec={parsedSpec}
             onChangeSpec={updateSpec}
             onOpenYaml={() => setYamlModalOpen(true)}
@@ -1229,6 +1275,22 @@ function StudioInner() {
         errorText={parseError}
         onChange={applyYamlChange}
         onClose={() => setYamlModalOpen(false)}
+      />
+
+      <VersionHistoryModal
+        open={versionHistoryOpen}
+        flowId={selectedFlowId}
+        currentYaml={yamlText}
+        onClose={() => setVersionHistoryOpen(false)}
+        onRestored={(restored) => {
+          setFlows((prev) => prev.map((f) => (f.id === restored.id ? restored : f)));
+          setYamlText(restored.dsl_yaml);
+          setSavedYamlSnapshot(restored.dsl_yaml);
+          setSaveState('saved');
+          setUndoStack([]);
+          setRedoStack([]);
+        }}
+        onToast={pushToast}
       />
 
       <TemplateGalleryModal

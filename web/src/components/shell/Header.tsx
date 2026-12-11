@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileUp,
+  History,
   LogOut,
   MoreHorizontal,
   Save,
@@ -32,6 +33,7 @@ interface HeaderProps {
   onSave: () => void;
   onOpenPalette: () => void;
   onEditYaml: () => void;
+  onOpenVersionHistory: () => void;
   onOpenImport: () => void;
   onExportYaml: () => void;
   onDuplicateFlow: () => void;
@@ -51,6 +53,7 @@ export function Header({
   onSave,
   onOpenPalette,
   onEditYaml,
+  onOpenVersionHistory,
   onOpenImport,
   onExportYaml,
   onDuplicateFlow,
@@ -325,6 +328,18 @@ export function Header({
               >
                 <Code2 className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
                 Edit as YAML
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenVersionHistory();
+                }}
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
+                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
+              >
+                <History className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
+                Version history
               </button>
               <button
                 type="button"

@@ -84,10 +84,12 @@ Host pada `--allow-host` dikecualikan. Hostname di-resolve sebelum request dan s
 2. Letakkan di belakang proxy TLS dan batasi akses jaringan (firewall/VPN).
 3. Aktifkan `--block-private-networks` bila flow ditulis pengguna yang tidak sepenuhnya dipercaya.
 4. Gunakan `--disable-cli-runner` pada server bersama.
-5. Docker: `docker run -e VERIKNOT_ADMIN_TOKEN=... -p 8080:8080 -v veriknot-data:/data ghcr.io/alulcode45/veriknot:latest`.
+5. Docker Compose produksi: lihat `docker-compose.yml` + `deploy/` (VeriKnot dengan `--block-private-networks --cookie-secure` di belakang Caddy TLS, Prometheus, dan dashboard Grafana bawaan).
 
-## 6. Belum Tercakup
+## 6. Hardening Paket A & Batasan Tersisa
 
-- Rate limit pada endpoint run/import dan batas ukuran body kustom (hanya batas bawaan Axum).
-- Multi-user/RBAC, audit log, dan kedaluwarsa sesi individual.
-- Pemblokiran jaringan untuk `cli_act`/`adapter_act`.
+- `--cookie-secure` (`VERIKNOT_COOKIE_SECURE`): menambahkan atribut `Secure` pada cookie sesi di balik proxy HTTPS.
+- Rate limit login (`POST /api/v1/auth/login`) kini dihitung **per-IP** (menggunakan `X-Forwarded-For` atau `ConnectInfo<SocketAddr>`).
+- Batas ukuran body per rute: `2 MiB` untuk `/api/v1/import`, `512 KiB` untuk `/api/v1/flows/{id}/run` dan `/api/v1/flows/{id}/nodes/{node_id}/run`.
+- **Audit Log**: seluruh operasi mutasi (flow, version restore, environment, alert, maintenance, incident, branding) dicatat di tabel `audit_logs` (`GET /api/v1/audit`).
+- Belum tercakup: multi-user RBAC / scoped API keys dan pemblokiran jaringan untuk `cli_act`/`adapter_act`.

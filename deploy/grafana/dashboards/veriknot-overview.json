@@ -1,0 +1,92 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [{ "expr": "veriknot_flows_total", "legendFormat": "Flows", "refId": "A" }],
+      "title": "Configured Flows",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [{ "expr": "sum(veriknot_flow_up)", "legendFormat": "Passing", "refId": "A" }],
+      "title": "Flows Currently Passing",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["mean"] } },
+      "targets": [{ "expr": "avg(veriknot_flow_uptime_ratio_24h)", "legendFormat": "Avg 24h Uptime", "refId": "A" }],
+      "title": "Average 24h Uptime",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "id": 4,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [{ "expr": "sum(veriknot_flow_in_maintenance)", "legendFormat": "In Maintenance", "refId": "A" }],
+      "title": "Flows in Maintenance",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "id": 5,
+      "targets": [{ "expr": "veriknot_flow_uptime_ratio_24h", "legendFormat": "{{flow_name}}", "refId": "A" }],
+      "title": "24h Uptime Ratio by Flow",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "id": 6,
+      "targets": [
+        { "expr": "veriknot_flow_latency_p50_ms_24h", "legendFormat": "{{flow_name}} p50", "refId": "A" },
+        { "expr": "veriknot_flow_latency_p95_ms_24h", "legendFormat": "{{flow_name}} p95", "refId": "B" }
+      ],
+      "title": "Latency p50 / p95 (24h)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
+      "id": 7,
+      "targets": [
+        { "expr": "veriknot_flow_runs_24h{status=\"passed\"}", "legendFormat": "{{flow_name}} passed", "refId": "A" },
+        { "expr": "veriknot_flow_runs_24h{status=\"failed\"}", "legendFormat": "{{flow_name}} failed", "refId": "B" }
+      ],
+      "title": "24h Run Volume by Flow & Status",
+      "type": "timeseries"
+    }
+  ],
+  "schemaVersion": 39,
+  "style": "dark",
+  "tags": ["veriknot", "synthetic-monitoring"],
+  "time": { "from": "now-6h", "to": "now" },
+  "title": "VeriKnot Synthetic Monitoring Overview",
+  "uid": "veriknot-overview",
+  "version": 1
+}

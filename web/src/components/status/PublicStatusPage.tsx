@@ -105,19 +105,37 @@ export function PublicStatusPage() {
       >
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-              <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
-              <path
-                d="M 8.5 16.5 L 23.5 16.5"
-                fill="none"
-                stroke="#FFFFFF"
-                strokeWidth="3.2"
-                strokeLinecap="round"
+            {summary?.branding?.logo_url && /^https?:\/\//i.test(summary.branding.logo_url) ? (
+              <img
+                src={summary.branding.logo_url}
+                alt={summary.branding.title}
+                className="h-6 w-6 object-contain"
+                style={{ borderRadius: 'var(--radius-chip)' }}
               />
-              <circle cx="8.5" cy="16.5" r="2.6" fill="#FFFFFF" />
-              <circle cx="23.5" cy="16.5" r="2.6" fill="#FFFFFF" />
-            </svg>
-            <span className="text-[14px] font-semibold">VeriKnot Status</span>
+            ) : (
+              <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+                <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
+                <path
+                  d="M 8.5 16.5 L 23.5 16.5"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="8.5" cy="16.5" r="2.6" fill="#FFFFFF" />
+                <circle cx="23.5" cy="16.5" r="2.6" fill="#FFFFFF" />
+              </svg>
+            )}
+            <div>
+              <div className="text-[14px] font-semibold">
+                {summary?.branding?.title || 'VeriKnot Status'}
+              </div>
+              {summary?.branding?.description && (
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {summary.branding.description}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -376,6 +394,74 @@ export function PublicStatusPage() {
             })}
           </div>
         )}
+
+        {summary?.branding?.show_incidents !== false &&
+          summary?.incidents &&
+          summary.incidents.length > 0 && (
+            <section className="space-y-3 pt-2">
+              <h2 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
+                Incidents
+              </h2>
+              <div className="space-y-2.5">
+                {summary.incidents.map((inc) => {
+                  const isResolved = inc.status === 'resolved';
+                  return (
+                    <div
+                      key={inc.id}
+                      className="space-y-2 border p-4"
+                      style={{
+                        background: 'var(--surface-1)',
+                        borderColor: 'var(--border)',
+                        borderRadius: 'var(--radius-panel)',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              background: isResolved ? 'var(--pass-soft)' : 'var(--fail-soft)',
+                              color: isResolved ? 'var(--pass-strong)' : 'var(--fail-strong)',
+                              borderRadius: 'var(--radius-chip)',
+                            }}
+                          >
+                            {isResolved ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <AlertTriangle className="h-3 w-3" />
+                            )}
+                            {inc.status}
+                          </span>
+                          <span className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
+                            {inc.title}
+                          </span>
+                        </div>
+                        <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                          {inc.flow_name ?? inc.flow_id} · {new Date(inc.started_at).toLocaleString()}
+                        </span>
+                      </div>
+                      <div
+                        className="space-y-1 border-l-2 pl-3"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        {inc.updates.map((upd) => (
+                          <div key={upd.id} className="text-[12px]">
+                            <span className="font-semibold" style={{ color: 'var(--text)' }}>
+                              {upd.status}
+                            </span>{' '}
+                            <span style={{ color: 'var(--text-muted)' }}>— {upd.message}</span>{' '}
+                            <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                              ({new Date(upd.created_at).toLocaleString()})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
       </main>
     </div>
   );

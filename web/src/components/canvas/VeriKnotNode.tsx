@@ -6,6 +6,7 @@ import {
   Loader2,
   Maximize2,
   Minus,
+  Play,
   Plus,
   Power,
   ShieldCheck,
@@ -23,6 +24,7 @@ export interface VeriKnotNodeData extends Record<string, unknown> {
   connectedPorts: string[];
   readOnly?: boolean;
   onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
+  onRunNode?: (nodeId: string) => void;
   onDuplicateNode?: (nodeId: string) => void;
   onDeleteNode?: (nodeId: string) => void;
   onToggleDisableNode?: (nodeId: string) => void;
@@ -40,6 +42,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     connectedPorts,
     readOnly,
     onAddFromPort,
+    onRunNode,
     onDuplicateNode,
     onDeleteNode,
     onToggleDisableNode,
@@ -110,6 +113,26 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             boxShadow: 'var(--shadow-node)',
           }}
         >
+          {onRunNode && (
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRunNode(spec.id);
+              }}
+              aria-label={`Run step ${spec.id}`}
+              title="Run this step"
+              className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80 disabled:opacity-50"
+              style={{ color: 'var(--accent)' }}
+            >
+              {isRunning ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {

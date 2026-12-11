@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { humanizeCron } from '../../lib/cronHuman';
-import type { FlowSpec } from '../../types';
+import type { FlowSpec, StoredFlow } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 import { AlertsSection } from './AlertsSection';
+import { AuditLogSection } from './AuditLogSection';
 import { EnvironmentsSection } from './EnvironmentsSection';
+import { IncidentsStatusSection } from './IncidentsStatusSection';
 
 interface SettingsViewProps {
   flowId: string | null;
+  flows: StoredFlow[];
   spec: FlowSpec | null;
   onChangeSpec: (next: FlowSpec) => void;
   onOpenYaml: () => void;
@@ -15,12 +18,15 @@ interface SettingsViewProps {
 
 export function SettingsView({
   flowId,
+  flows,
   spec,
   onChangeSpec,
   onOpenYaml,
   onToast,
 }: SettingsViewProps) {
-  const [section, setSection] = useState<'general' | 'environments' | 'alerts'>('general');
+  const [section, setSection] = useState<
+    'general' | 'environments' | 'alerts' | 'incidents' | 'audit'
+  >('general');
 
   if (!spec && section === 'general') {
     return (
@@ -52,6 +58,8 @@ export function SettingsView({
                 { id: 'general', label: 'Flow & Schedule' },
                 { id: 'environments', label: 'Environments & Secrets' },
                 { id: 'alerts', label: 'Alert Channels' },
+                { id: 'incidents', label: 'Incidents & Status' },
+                { id: 'audit', label: 'Audit Log' },
               ] as const
             ).map((t) => (
               <button
@@ -88,6 +96,8 @@ export function SettingsView({
 
         {section === 'environments' && <EnvironmentsSection onToast={onToast} />}
         {section === 'alerts' && <AlertsSection flowId={flowId} onToast={onToast} />}
+        {section === 'incidents' && <IncidentsStatusSection flows={flows} onToast={onToast} />}
+        {section === 'audit' && <AuditLogSection onToast={onToast} />}
 
         {section === 'general' && spec && (
           <>

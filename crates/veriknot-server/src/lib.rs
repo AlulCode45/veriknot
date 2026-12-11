@@ -1,6 +1,6 @@
 use anyhow::Result;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderValue, Method, StatusCode, Uri},
     middleware,
     response::{
@@ -24,7 +24,7 @@ use veriknot_core::{
     import_curl, import_openapi, parse_flow_yaml, validate_flow, RunEvent,
 };
 use veriknot_scheduler::Scheduler;
-use veriknot_storage::Storage;
+use veriknot_storage::{StatusPageConfig, Storage};
 
 mod auth;
 mod metrics;
@@ -126,6 +126,70 @@ fn default_threshold() -> i64 {
     1
 }
 
+fn default_severity() -> String {
+    "major".to_string()
+}
+
+fn default_incidents_limit() -> i64 {
+    50
+}
+
+fn default_audit_limit() -> i64 {
+    100
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RunSingleNodeRequest {
+    #[serde(default)]
+    dsl_yaml: Option<String>,
+    #[serde(default)]
+    vars: HashMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateIncidentRequest {
+    flow_id: String,
+    title: String,
+    #[serde(default = "default_severity")]
+    severity: String,
+    message: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct AddIncidentUpdateRequest {
+    status: String,
+    message: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListIncidentsQuery {
+    #[serde(default = "default_incidents_limit")]
+    limit: i64,
+    #[serde(default = "default_true")]
+    include_resolved: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListAuditQuery {
+    #[serde(default = "default_audit_limit")]
+    limit: i64,
+    #[serde(default)]
+    resource_type: Option<String>,
+}
+
+async fn audit(
+    state: &AppState,
+    action: &str,
+    resource_type: &str,
+    resource_id: &str,
+    details: Option<Value>,
+) {
+    let _ = state
+        .storage
+        .record_audit_log(action, resource_type, resource_id, "admin", details)
+        .await;
+}
+
 type ApiError = (StatusCode, String);
 
 fn internal_err(err: anyhow::Error) -> ApiError {
@@ -206,6 +270,14 @@ async fn save_flow(
         .upsert_flow(&spec, &req.dsl_yaml, req.enabled)
         .await
         .map_err(internal_err)?;
+    audit(
+        &state,
+        "flow.save",
+        "flow",
+        &saved.id,
+        Some(json!({ "name": saved.name, "enabled": saved.enabled })),
+    )
+    .await;
     Ok(Json(serde_json::to_value(saved).unwrap()))
 }
 
@@ -227,7 +299,84 @@ async fn delete_flow(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let deleted = state.storage.delete_flow(&id).await.map_err(internal_err)?;
+    if deleted {
+        audit(&state, "flow.delete", "flow", &id, None).await;
+    }
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn run_single_node(
+    State(state): State<AppState>,
+    Path((id, node_id)): Path<(String, String)>,
+    body: Option<Json<RunSingleNodeRequest>>,
+) -> Result<Json<Value>, ApiError> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    if let Some(ref yaml) = req.dsl_yaml {
+        if !yaml.trim().is_empty() {
+            let spec = parse_flow_yaml(yaml)
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid YAML: {e}")))?;
+            validate_flow(&spec)
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid flow/DAG: {e}")))?;
+        }
+    }
+    let res = state
+        .scheduler
+        .run_single_node(&id, &node_id, req.dsl_yaml.as_deref(), req.vars)
+        .await
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("not found") {
+                (StatusCode::NOT_FOUND, msg)
+            } else {
+                (StatusCode::BAD_REQUEST, msg)
+            }
+        })?;
+    audit(
+        &state,
+        "flow.run_node",
+        "flow",
+        &id,
+        Some(json!({ "node_id": node_id, "status": res.status })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(res).unwrap()))
+}
+
+async fn list_flow_versions(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ListRunsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let versions = state
+        .storage
+        .list_flow_versions(&id, q.limit.clamp(1, 200))
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(versions).unwrap()))
+}
+
+async fn restore_flow_version(
+    State(state): State<AppState>,
+    Path((id, version_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let restored = state
+        .storage
+        .restore_flow_version(&id, &version_id)
+        .await
+        .map_err(internal_err)?
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            format!("Version '{version_id}' not found for flow '{id}'"),
+        ))?;
+    audit(
+        &state,
+        "flow.restore_version",
+        "flow",
+        &id,
+        Some(json!({ "version_id": version_id })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(restored).unwrap()))
 }
 
 async fn run_flow(
@@ -368,6 +517,14 @@ async fn save_alert_channel(
         )
         .await
         .map_err(internal_err)?;
+    audit(
+        &state,
+        "alert_channel.save",
+        "alert_channel",
+        &req.id,
+        Some(json!({ "name": req.name, "type": req.channel_type })),
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "id": req.id })))
 }
 
@@ -386,6 +543,14 @@ async fn save_alert_rule(
         )
         .await
         .map_err(internal_err)?;
+    audit(
+        &state,
+        "alert_rule.save",
+        "alert_rule",
+        &req.id,
+        Some(json!({ "flow_id": req.flow_id, "channel_id": req.channel_id })),
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "id": req.id })))
 }
 
@@ -403,6 +568,9 @@ async fn delete_alert_channel(
         .delete_alert_channel(&id)
         .await
         .map_err(internal_err)?;
+    if deleted {
+        audit(&state, "alert_channel.delete", "alert_channel", &id, None).await;
+    }
     Ok(Json(json!({ "deleted": deleted })))
 }
 
@@ -415,6 +583,9 @@ async fn delete_alert_rule(
         .delete_alert_rule(&id)
         .await
         .map_err(internal_err)?;
+    if deleted {
+        audit(&state, "alert_rule.delete", "alert_rule", &id, None).await;
+    }
     Ok(Json(json!({ "deleted": deleted })))
 }
 
@@ -439,6 +610,14 @@ async fn save_environment(
         .upsert_environment(&req.name, &req.variables, &req.secrets_patch, req.is_default)
         .await
         .map_err(internal_err)?;
+    audit(
+        &state,
+        "environment.save",
+        "environment",
+        &req.name,
+        Some(json!({ "is_default": req.is_default })),
+    )
+    .await;
     Ok(Json(serde_json::to_value(saved).unwrap()))
 }
 
@@ -451,6 +630,9 @@ async fn delete_environment(
         .delete_environment(&name)
         .await
         .map_err(internal_err)?;
+    if deleted {
+        audit(&state, "environment.delete", "environment", &name, None).await;
+    }
     Ok(Json(json!({ "deleted": deleted })))
 }
 
@@ -502,6 +684,14 @@ async fn save_maintenance_window(
         )
         .await
         .map_err(internal_err)?;
+    audit(
+        &state,
+        "maintenance.save",
+        "maintenance",
+        &req.id,
+        Some(json!({ "name": req.name, "flow_id": flow_id })),
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "id": req.id })))
 }
 
@@ -514,7 +704,159 @@ async fn delete_maintenance_window(
         .delete_maintenance_window(&id)
         .await
         .map_err(internal_err)?;
+    if deleted {
+        audit(&state, "maintenance.delete", "maintenance", &id, None).await;
+    }
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn list_incidents(
+    State(state): State<AppState>,
+    Query(q): Query<ListIncidentsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let incidents = state
+        .storage
+        .list_incidents(q.limit.clamp(1, 200), q.include_resolved)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(incidents).unwrap()))
+}
+
+async fn create_incident(
+    State(state): State<AppState>,
+    Json(req): Json<CreateIncidentRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if req.title.trim().is_empty() || req.message.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Incident title and message are required".into(),
+        ));
+    }
+    if state
+        .storage
+        .get_flow(&req.flow_id)
+        .await
+        .map_err(internal_err)?
+        .is_none()
+    {
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("Flow '{}' not found", req.flow_id),
+        ));
+    }
+    let inc = state
+        .storage
+        .create_incident(
+            &req.flow_id,
+            req.title.trim(),
+            &req.severity,
+            req.message.trim(),
+        )
+        .await
+        .map_err(internal_err)?;
+    audit(
+        &state,
+        "incident.create",
+        "incident",
+        &inc.id,
+        Some(json!({ "flow_id": inc.flow_id, "severity": inc.severity })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(inc).unwrap()))
+}
+
+async fn add_incident_update(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<AddIncidentUpdateRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if req.message.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Update message is required".into()));
+    }
+    let inc = state
+        .storage
+        .add_incident_update(&id, &req.status, req.message.trim())
+        .await
+        .map_err(internal_err)?
+        .ok_or((StatusCode::NOT_FOUND, format!("Incident '{id}' not found")))?;
+    audit(
+        &state,
+        "incident.update",
+        "incident",
+        &id,
+        Some(json!({ "status": inc.status })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(inc).unwrap()))
+}
+
+async fn delete_incident(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = state.storage.delete_incident(&id).await.map_err(internal_err)?;
+    if deleted {
+        audit(&state, "incident.delete", "incident", &id, None).await;
+    }
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn get_status_config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let cfg = state
+        .storage
+        .get_status_page_config()
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(cfg).unwrap()))
+}
+
+async fn save_status_config(
+    State(state): State<AppState>,
+    Json(mut cfg): Json<StatusPageConfig>,
+) -> Result<Json<Value>, ApiError> {
+    if cfg.title.trim().is_empty() {
+        cfg.title = "VeriKnot Status".to_string();
+    }
+    cfg.logo_url = cfg
+        .logo_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    if let Some(ref url) = cfg.logo_url {
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "logo_url must start with http:// or https://".into(),
+            ));
+        }
+    }
+    state
+        .storage
+        .save_status_page_config(&cfg)
+        .await
+        .map_err(internal_err)?;
+    audit(
+        &state,
+        "status_config.save",
+        "status_config",
+        "status_page",
+        Some(json!({ "title": cfg.title, "show_incidents": cfg.show_incidents })),
+    )
+    .await;
+    Ok(Json(serde_json::to_value(cfg).unwrap()))
+}
+
+async fn list_audit_logs(
+    State(state): State<AppState>,
+    Query(q): Query<ListAuditQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let logs = state
+        .storage
+        .list_audit_logs(q.limit.clamp(1, 500), q.resource_type.as_deref())
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(logs).unwrap()))
 }
 
 async fn spa_handler(uri: Uri) -> Response {
@@ -548,6 +890,8 @@ pub struct ServerOptions {
     pub admin_token: Option<String>,
     /// Origins allowed for cross-origin API access. Empty means same-origin only (no CORS headers).
     pub cors_origins: Vec<String>,
+    /// Emit `Secure` attribute on session cookies (recommended behind HTTPS reverse proxies).
+    pub cookie_secure: bool,
 }
 
 fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
@@ -577,15 +921,35 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
         .route("/api/v1/health", get(health))
         .route("/metrics", get(prometheus_metrics))
         .route("/api/v1/status", get(get_public_status))
+        .route("/api/v1/status/config", get(get_status_config).post(save_status_config))
         .route("/api/v1/templates", get(list_templates))
-        .route("/api/v1/import", post(import_flow))
+        .route(
+            "/api/v1/import",
+            post(import_flow).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
         .route("/api/v1/flows", get(list_flows).post(save_flow))
         .route("/api/v1/flows/{id}", get(get_flow).delete(delete_flow))
-        .route("/api/v1/flows/{id}/run", post(run_flow))
+        .route(
+            "/api/v1/flows/{id}/run",
+            post(run_flow).layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
+            "/api/v1/flows/{id}/nodes/{node_id}/run",
+            post(run_single_node).layer(DefaultBodyLimit::max(512 * 1024)),
+        )
         .route("/api/v1/flows/{id}/run/stream", get(run_flow_stream))
         .route("/api/v1/flows/{id}/runs", get(list_runs))
         .route("/api/v1/flows/{id}/metrics", get(get_flow_metrics))
+        .route("/api/v1/flows/{id}/versions", get(list_flow_versions))
+        .route(
+            "/api/v1/flows/{id}/versions/{version_id}/restore",
+            post(restore_flow_version),
+        )
         .route("/api/v1/runs/{run_id}", get(get_run))
+        .route("/api/v1/incidents", get(list_incidents).post(create_incident))
+        .route("/api/v1/incidents/{id}", delete(delete_incident))
+        .route("/api/v1/incidents/{id}/updates", post(add_incident_update))
+        .route("/api/v1/audit", get(list_audit_logs))
         .route(
             "/api/v1/alerts/channels",
             get(list_alert_channels).post(save_alert_channel),
@@ -609,7 +973,10 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
         .fallback(spa_handler)
         .with_state(state);
 
-    let auth_state = std::sync::Arc::new(auth::AuthState::new(opts.admin_token));
+    let auth_state = std::sync::Arc::new(auth::AuthState::with_options(
+        opts.admin_token,
+        opts.cookie_secure,
+    ));
     let router = api
         .merge(auth::routes(auth_state.clone()))
         .layer(middleware::from_fn_with_state(auth_state, auth::require_auth));
@@ -632,7 +999,11 @@ pub async fn serve_with_options(
 ) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!("VeriKnot server listening on http://{}", addr);
-    axum::serve(listener, build_router_with_options(state, opts)).await?;
+    axum::serve(
+        listener,
+        build_router_with_options(state, opts).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -889,6 +1260,7 @@ edges: []
         let opts = ServerOptions {
             admin_token: Some("s3cret-token".to_string()),
             cors_origins: vec!["https://studio.example.com".to_string()],
+            cookie_secure: false,
         };
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1024,6 +1396,7 @@ edges: []
         let opts = ServerOptions {
             admin_token: Some("right-token".to_string()),
             cors_origins: Vec::new(),
+            cookie_secure: true,
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1038,6 +1411,7 @@ edges: []
         for _ in 0..5 {
             let resp = client
                 .post(&url)
+                .header("x-forwarded-for", "198.51.100.10")
                 .json(&json!({ "token": "guess" }))
                 .send()
                 .await
@@ -1046,10 +1420,156 @@ edges: []
         }
         let locked = client
             .post(&url)
+            .header("x-forwarded-for", "198.51.100.10")
             .json(&json!({ "token": "right-token" }))
             .send()
             .await
             .unwrap();
         assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // Different client IP is not locked out and receives Secure cookie when cookie_secure=true
+        let other_ip_ok = client
+            .post(&url)
+            .header("x-forwarded-for", "198.51.100.20")
+            .json(&json!({ "token": "right-token" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(other_ip_ok.status(), StatusCode::OK);
+        let set_cookie = other_ip_ok
+            .headers()
+            .get(reqwest::header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(set_cookie.contains("Secure"));
+    }
+
+    #[tokio::test]
+    async fn paket_a_single_node_versions_incidents_branding_and_audit() {
+        use axum::routing::get as ax_get;
+        let target_app = Router::new().route("/ok", ax_get(|| async { "hello" }));
+        let target_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target_listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(target_listener, target_app).await.unwrap() });
+
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let scheduler = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 4));
+        let state = AppState { storage, scheduler };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_router(state)).await.unwrap();
+        });
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        let yaml_v1 = format!(
+            "schema_version: 1\nid: p-flow\nname: \"Paket A Flow\"\nnodes:\n  - id: step1\n    type: http_act\n    config:\n      method: GET\n      url: \"http://{target_addr}/ok\"\n    assertions:\n      - type: status_code\n        expect: 200\nedges: []\n"
+        );
+        let yaml_v2 = yaml_v1.replace("Paket A Flow", "Paket A Flow v2");
+
+        client
+            .post(format!("{base}/api/v1/flows"))
+            .json(&json!({ "dsl_yaml": yaml_v1, "enabled": true }))
+            .send()
+            .await
+            .unwrap();
+        client
+            .post(format!("{base}/api/v1/flows"))
+            .json(&json!({ "dsl_yaml": yaml_v2, "enabled": true }))
+            .send()
+            .await
+            .unwrap();
+
+        // Single-node run
+        let node_res: Value = client
+            .post(format!("{base}/api/v1/flows/p-flow/nodes/step1/run"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(node_res["status"], "PASSED");
+
+        // Flow versions + restore
+        let versions: Value = client
+            .get(format!("{base}/api/v1/flows/p-flow/versions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(versions.as_array().unwrap().len(), 2);
+        let v1_id = versions[1]["id"].as_str().unwrap();
+        let restored: Value = client
+            .post(format!("{base}/api/v1/flows/p-flow/versions/{v1_id}/restore"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(restored["name"], "Paket A Flow");
+
+        // Status branding + incident CRUD reflected in /api/v1/status
+        client
+            .post(format!("{base}/api/v1/status/config"))
+            .json(&json!({
+                "title": "VeriKnot Cloud",
+                "description": "Production endpoints",
+                "logo_url": null,
+                "show_incidents": true
+            }))
+            .send()
+            .await
+            .unwrap();
+        let inc: Value = client
+            .post(format!("{base}/api/v1/incidents"))
+            .json(&json!({
+                "flow_id": "p-flow",
+                "title": "Latency spike",
+                "severity": "minor",
+                "message": "Investigating elevated p95"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let inc_id = inc["id"].as_str().unwrap();
+        client
+            .post(format!("{base}/api/v1/incidents/{inc_id}/updates"))
+            .json(&json!({ "status": "resolved", "message": "Mitigated" }))
+            .send()
+            .await
+            .unwrap();
+
+        let pub_status: Value = client
+            .get(format!("{base}/api/v1/status?hours=24"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(pub_status["branding"]["title"], "VeriKnot Cloud");
+        assert_eq!(pub_status["incidents"].as_array().unwrap().len(), 1);
+        assert_eq!(pub_status["incidents"][0]["status"], "resolved");
+
+        // Audit logs recorded mutating actions
+        let audit_logs: Value = client
+            .get(format!("{base}/api/v1/audit?limit=50"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(audit_logs.as_array().unwrap().len() >= 5);
     }
 }
