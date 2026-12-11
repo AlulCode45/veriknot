@@ -139,6 +139,12 @@ fn default_audit_limit() -> i64 {
 }
 
 #[derive(Debug, Deserialize, Default)]
+struct RunFlowRequest {
+    #[serde(default)]
+    dsl_yaml: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
 struct RunSingleNodeRequest {
     #[serde(default)]
     dsl_yaml: Option<String>,
@@ -382,7 +388,24 @@ async fn restore_flow_version(
 async fn run_flow(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    body: Option<Json<RunFlowRequest>>,
 ) -> Result<Json<Value>, ApiError> {
+    if let Some(Json(req)) = body {
+        if let Some(ref yaml) = req.dsl_yaml {
+            if !yaml.trim().is_empty() {
+                let spec = parse_flow_yaml(yaml)
+                    .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid YAML: {e}")))?;
+                validate_flow(&spec)
+                    .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid flow/DAG: {e}")))?;
+                let res = state
+                    .scheduler
+                    .run_draft_yaml(yaml, "manual", HashMap::new(), HashMap::new())
+                    .await
+                    .map_err(internal_err)?;
+                return Ok(Json(serde_json::to_value(res).unwrap()));
+            }
+        }
+    }
     let res = state
         .scheduler
         .run_once_for_flow(&id, "manual", HashMap::new(), HashMap::new())
@@ -1540,6 +1563,18 @@ edges: []
             .await
             .unwrap();
         assert_eq!(node_res["status"], "PASSED");
+
+        // Running draft YAML without saving uses the draft immediately and does not overwrite stored flow
+        let draft_res: Value = client
+            .post(format!("{base}/api/v1/flows/p-flow/run"))
+            .json(&json!({ "dsl_yaml": yaml_v1.replace("Paket A Flow", "Unsaved Draft") }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(draft_res["status"], "PASSED");
 
         // Flow versions + restore
         let versions: Value = client

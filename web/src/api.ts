@@ -49,9 +49,10 @@ export const api = {
     requestJson<{ deleted: boolean }>(`/api/v1/flows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  runFlow: (id: string) =>
+  runFlow: (id: string, dslYaml?: string) =>
     requestJson<FlowRunResult>(`/api/v1/flows/${encodeURIComponent(id)}/run`, {
       method: 'POST',
+      body: dslYaml ? JSON.stringify({ dsl_yaml: dslYaml }) : undefined,
     }),
   listRuns: (id: string, limit = 20) =>
     requestJson<StoredRunSummary[]>(`/api/v1/flows/${encodeURIComponent(id)}/runs?limit=${limit}`),

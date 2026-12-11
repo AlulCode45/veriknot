@@ -139,6 +139,31 @@ impl Scheduler {
         Ok(Some(result))
     }
 
+    /// Execute an arbitrary draft `.veriknot.yaml` immediately without saving it to `flows`.
+    /// If a flow with the same `id` already exists in storage, the run history entry is persisted
+    /// (without overwriting the saved flow definition or triggering alerts).
+    pub async fn run_draft_yaml(
+        &self,
+        dsl_yaml: &str,
+        trigger_type: &str,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+    ) -> Result<FlowRunResult> {
+        let spec = parse_flow_yaml(dsl_yaml)?;
+        let _permit = self.concurrency.acquire().await?;
+        let (mut merged_env, mut merged_secrets) = self.storage.resolve_default_environment().await?;
+        merged_env.extend(env);
+        merged_secrets.extend(secrets);
+        let result = self
+            .executor
+            .execute(&spec, merged_env, merged_secrets)
+            .await?;
+        if self.storage.get_flow(&spec.id).await?.is_some() {
+            self.storage.save_run(trigger_type, &result).await?;
+        }
+        Ok(result)
+    }
+
     /// Execute a single node in isolation for interactive debugging.
     /// Uses `override_dsl_yaml` when provided (to test unsaved canvas edits) and seeds context
     /// from the default environment and the latest stored run's upstream node outputs.

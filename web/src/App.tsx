@@ -623,11 +623,16 @@ function StudioInner() {
 
   const handleRun = useCallback(
     async (flowIdOverride?: string) => {
-      const targetId = flowIdOverride ?? selectedFlowId;
+      const targetId = flowIdOverride ?? selectedFlowId ?? parsedSpec?.id;
       if (!targetId) {
-        pushToast('info', 'Save this flow before running.');
+        pushToast('error', 'Fix YAML errors before running.');
         return;
       }
+      const isCurrentDraft = !flowIdOverride && (saveState !== 'saved' || !selectedFlowId);
+      const currentYaml = parsedSpec
+        ? dumpFlowYaml(graphToFlowSpec(parsedSpec, nodes, edges))
+        : yamlText;
+
       setRunning(true);
       setRunningNodeId(null);
       setViewingHistoricalRun(false);
@@ -637,7 +642,9 @@ function StudioInner() {
         setCanvasRunOverlay(res);
         setSelectedRun(res);
         setLastStatusByFlow((prev) => ({ ...prev, [targetId]: res.status }));
-        await loadRunsForFlow(targetId);
+        if (selectedFlowId === targetId) {
+          await loadRunsForFlow(targetId);
+        }
         pushToast(
           res.status === 'PASSED' ? 'success' : 'error',
           res.status === 'PASSED'
@@ -647,7 +654,7 @@ function StudioInner() {
         setRunning(false);
       };
 
-      if (typeof EventSource !== 'undefined') {
+      if (!isCurrentDraft && typeof EventSource !== 'undefined') {
         let sawEvent = false;
         api.streamFlowRun(targetId, {
           onEvent: (ev) => {
@@ -706,7 +713,7 @@ function StudioInner() {
       }
 
       try {
-        const res = await api.runFlow(targetId);
+        const res = await api.runFlow(targetId, isCurrentDraft ? currentYaml : undefined);
         await finishWithResult(res);
       } catch (err) {
         pushToast('error', `Run error: ${err instanceof Error ? err.message : String(err)}`);
@@ -714,7 +721,7 @@ function StudioInner() {
         setRunning(false);
       }
     },
-    [loadRunsForFlow, pushToast, selectedFlowId]
+    [edges, loadRunsForFlow, nodes, parsedSpec, pushToast, saveState, selectedFlowId, yamlText]
   );
 
   const handleDeleteCurrentFlow = async () => {
