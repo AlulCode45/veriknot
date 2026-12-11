@@ -9,6 +9,7 @@ import {
   Eye,
   Play,
   RefreshCw,
+  Search,
   Terminal,
   XCircle,
 } from 'lucide-react';
@@ -44,6 +45,10 @@ export function RunsView({
 }: RunsViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'PASSED' | 'FAILED'>('all');
   const [rangeFilter, setRangeFilter] = useState<'all' | '1h' | '24h'>('all');
+  const [detailView, setDetailView] = useState<'steps' | 'logs'>('steps');
+  const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error'>('all');
+  const [logQuery, setLogQuery] = useState('');
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const [openNodeIds, setOpenNodeIds] = useState<Record<string, boolean>>({});
   const [metricsHours, setMetricsHours] = useState<24 | 168 | 720>(24);
   const [metrics, setMetrics] = useState<FlowMetrics | null>(null);
@@ -88,6 +93,108 @@ export function RunsView({
       return true;
     });
   }, [rangeFilter, runs, statusFilter]);
+
+  const executionLogs = useMemo(() => {
+    if (!selectedRun) return [];
+    const entries: Array<{
+      id: string;
+      level: 'info' | 'pass' | 'error';
+      source: string;
+      message: string;
+    }> = [];
+    entries.push({
+      id: 'run-start',
+      level: 'info',
+      source: 'runner',
+      message: `Started flow "${selectedRun.flow_id}" (run ${selectedRun.run_id.slice(0, 8)}${
+        selectedRun.trace_id ? `, trace ${selectedRun.trace_id.slice(0, 12)}` : ''
+      })`,
+    });
+    for (const node of selectedRun.nodes) {
+      const reqInfo = node.output?.request_url
+        ? ` ${node.output.request_method ?? ''} ${node.output.request_url}`.trim()
+        : '';
+      const statusSuffix =
+        node.output?.status_code != null
+          ? ` -> HTTP ${node.output.status_code}`
+          : node.output?.exit_code != null
+          ? ` -> exit ${node.output.exit_code}`
+          : '';
+      entries.push({
+        id: `${node.node_id}-exec`,
+        level: node.status === 'PASSED' ? 'pass' : node.status === 'SKIPPED' ? 'info' : 'error',
+        source: node.node_id,
+        message: `[${node.node_type}] ${node.status} (${node.duration_ms} ms, attempts=${node.attempts})${
+          reqInfo ? ` · ${reqInfo}` : ''
+        }${statusSuffix}`,
+      });
+      if (node.error) {
+        entries.push({
+          id: `${node.node_id}-err`,
+          level: 'error',
+          source: node.node_id,
+          message: `Error: ${node.error}`,
+        });
+      }
+      for (const [k, v] of Object.entries(node.extracted ?? {})) {
+        entries.push({
+          id: `${node.node_id}-ext-${k}`,
+          level: 'info',
+          source: node.node_id,
+          message: `Extracted ${k} = ${v}`,
+        });
+      }
+      for (let i = 0; i < node.assertions.length; i++) {
+        const a = node.assertions[i];
+        entries.push({
+          id: `${node.node_id}-assert-${i}`,
+          level: a.passed ? 'pass' : 'error',
+          source: node.node_id,
+          message: `Assert [${a.assertion_type}] ${a.passed ? 'PASS' : 'FAIL'}: ${a.message}`,
+        });
+      }
+      for (let i = 0; i < (node.output?.console_errors?.length ?? 0); i++) {
+        entries.push({
+          id: `${node.node_id}-console-${i}`,
+          level: 'error',
+          source: node.node_id,
+          message: `Console error: ${node.output?.console_errors?.[i]}`,
+        });
+      }
+      for (let i = 0; i < (node.output?.failed_requests?.length ?? 0); i++) {
+        entries.push({
+          id: `${node.node_id}-net-${i}`,
+          level: 'error',
+          source: node.node_id,
+          message: `Failed request: ${node.output?.failed_requests?.[i]}`,
+        });
+      }
+      if (node.output?.stderr) {
+        entries.push({
+          id: `${node.node_id}-stderr`,
+          level: 'error',
+          source: node.node_id,
+          message: `Stderr: ${node.output.stderr}`,
+        });
+      }
+    }
+    entries.push({
+      id: 'run-end',
+      level: selectedRun.status === 'PASSED' ? 'pass' : 'error',
+      source: 'runner',
+      message: `Finished with status ${selectedRun.status} in ${selectedRun.duration_ms} ms`,
+    });
+    return entries;
+  }, [selectedRun]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logQuery.trim().toLowerCase();
+    return executionLogs.filter((entry) => {
+      if (logLevelFilter === 'error' && entry.level !== 'error') return false;
+      if (q && !`${entry.source} ${entry.message}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [executionLogs, logLevelFilter, logQuery]);
 
   const toggleNode = (id: string) => {
     setOpenNodeIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
@@ -469,25 +576,182 @@ export function RunsView({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onShowOnCanvas(selectedRun)}
-                className="inline-flex items-center gap-1.5 border px-3 py-1.5 text-[12px] font-medium"
-                style={{
-                  background: 'var(--surface-2)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                  borderRadius: 'var(--radius-control)',
-                }}
-              >
-                <Eye className="h-3.5 w-3.5" /> Show on canvas
-              </button>
+              <div className="flex items-center gap-2">
+                <div
+                  className="inline-flex border p-0.5 text-[12px]"
+                  style={{
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    borderRadius: 'var(--radius-control)',
+                  }}
+                >
+                  {(
+                    [
+                      { id: 'steps', label: 'Steps' },
+                      { id: 'logs', label: `Logs (${executionLogs.length})` },
+                    ] as const
+                  ).map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setDetailView(v.id)}
+                      className="px-2.5 py-1 font-medium"
+                      style={{
+                        background: detailView === v.id ? 'var(--surface-1)' : 'transparent',
+                        color: detailView === v.id ? 'var(--text)' : 'var(--text-muted)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onShowOnCanvas(selectedRun)}
+                  className="inline-flex items-center gap-1.5 border px-3 py-1.5 text-[12px] font-medium"
+                  style={{
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--text)',
+                    borderRadius: 'var(--radius-control)',
+                  }}
+                >
+                  <Eye className="h-3.5 w-3.5" /> Show on canvas
+                </button>
+              </div>
             </div>
 
             {/* Alert Progression Timeline */}
             <AlertTimeline status={selectedRun.status} timestampIso={selectedRun.finished_at} />
 
-            {/* Per-Node Waterfall & Details */}
+            {detailView === 'logs' ? (
+              <div
+                className="overflow-hidden border"
+                style={{
+                  background: 'var(--surface-1)',
+                  borderColor: 'var(--border)',
+                  borderRadius: 'var(--radius-control)',
+                }}
+              >
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
+                  style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}
+                >
+                  <div className="flex items-center gap-1 text-[12px]">
+                    {(
+                      [
+                        { id: 'all', label: `All (${executionLogs.length})` },
+                        {
+                          id: 'error',
+                          label: `Errors (${executionLogs.filter((l) => l.level === 'error').length})`,
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setLogLevelFilter(opt.id)}
+                        className="px-2 py-0.5 font-medium"
+                        style={{
+                          background: logLevelFilter === opt.id ? 'var(--surface-1)' : 'transparent',
+                          color: logLevelFilter === opt.id ? 'var(--text)' : 'var(--text-muted)',
+                          borderRadius: 'var(--radius-chip)',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="flex items-center gap-1 border px-2 py-0.5"
+                      style={{
+                        background: 'var(--surface-1)',
+                        borderColor: 'var(--border)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      <Search className="h-3 w-3" style={{ color: 'var(--text-faint)' }} />
+                      <input
+                        type="text"
+                        value={logQuery}
+                        onChange={(e) => setLogQuery(e.target.value)}
+                        placeholder="Filter logs..."
+                        aria-label="Filter execution logs"
+                        className="w-36 bg-transparent text-[11px] focus:outline-none"
+                        style={{ color: 'var(--text)' }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = filteredLogs
+                          .map((l) => `[${l.level.toUpperCase()}] [${l.source}] ${l.message}`)
+                          .join('\n');
+                        void navigator.clipboard?.writeText(text);
+                        setCopiedLogs(true);
+                        setTimeout(() => setCopiedLogs(false), 1500);
+                      }}
+                      className="inline-flex items-center gap-1 border px-2 py-0.5 text-[11px]"
+                      style={{
+                        background: 'var(--surface-1)',
+                        borderColor: 'var(--border)',
+                        color: 'var(--text-muted)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copiedLogs ? 'Copied' : 'Copy logs'}
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-[55vh] divide-y overflow-y-auto font-mono text-[12px]" style={{ borderColor: 'var(--border)' }}>
+                  {filteredLogs.length === 0 ? (
+                    <div className="p-4 text-center" style={{ color: 'var(--text-muted)' }}>
+                      No matching log entries.
+                    </div>
+                  ) : (
+                    filteredLogs.map((entry) => {
+                      const badgeColor =
+                        entry.level === 'pass'
+                          ? 'var(--pass-strong)'
+                          : entry.level === 'error'
+                          ? 'var(--fail-strong)'
+                          : 'var(--text-muted)';
+                      const badgeBg =
+                        entry.level === 'pass'
+                          ? 'var(--pass-soft)'
+                          : entry.level === 'error'
+                          ? 'var(--fail-soft)'
+                          : 'var(--surface-2)';
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-start gap-2.5 px-3 py-2"
+                          style={{ borderColor: 'var(--border)' }}
+                        >
+                          <span
+                            className="mt-0.5 shrink-0 px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                            style={{ background: badgeBg, color: badgeColor, borderRadius: 4 }}
+                          >
+                            {entry.level}
+                          </span>
+                          <span className="w-28 shrink-0 truncate font-semibold" style={{ color: 'var(--text)' }}>
+                            {entry.source}
+                          </span>
+                          <span className="min-w-0 flex-1 break-words" style={{ color: 'var(--text-muted)' }}>
+                            {entry.message}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : (
+            /* Per-Node Waterfall & Details */
             <div className="space-y-2.5">
               {selectedRun.nodes.map((node) => {
                 const isOpen = openNodeIds[node.node_id] ?? true;
@@ -593,6 +857,7 @@ export function RunsView({
                 );
               })}
             </div>
+            )}
           </div>
         )}
       </div>

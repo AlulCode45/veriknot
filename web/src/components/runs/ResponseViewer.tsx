@@ -7,7 +7,7 @@ interface ResponseViewerProps {
 }
 
 export function ResponseViewer({ output }: ResponseViewerProps) {
-  const [tab, setTab] = useState<'body' | 'headers' | 'stderr' | 'screenshot' | 'diagnostics' | 'raw'>('body');
+  const [tab, setTab] = useState<'body' | 'headers' | 'request' | 'stderr' | 'screenshot' | 'diagnostics' | 'raw'>('body');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -28,7 +28,10 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
     );
   }
 
+  const isCliOutput = output.exit_code != null;
   const headerEntries = Object.entries(output.headers ?? {});
+  const reqHeaderEntries = Object.entries(output.request_headers ?? {});
+  const hasRequest = Boolean(output.request_url) || reqHeaderEntries.length > 0;
   const hasStderr = Boolean(output.stderr && output.stderr.length > 0);
   const screenshotB64 =
     typeof output.extra?.screenshot_png_base64 === 'string' &&
@@ -38,11 +41,21 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
   const consoleErrors = output.console_errors ?? [];
   const failedRequests = output.failed_requests ?? [];
   const diagCount = consoleErrors.length + failedRequests.length;
+  const requestText = [
+    output.request_url
+      ? `${output.request_method ?? 'REQUEST'} ${output.request_url}`
+      : output.request_method ?? '',
+    ...reqHeaderEntries.map(([k, v]) => `${k}: ${v}`),
+  ]
+    .filter(Boolean)
+    .join('\n');
   const displayText =
     tab === 'body'
       ? formattedBody
       : tab === 'stderr'
       ? output.stderr ?? ''
+      : tab === 'request'
+      ? requestText
       : tab === 'raw'
       ? output.body
       : headerEntries.map(([k, v]) => `${k}: ${v}`).join('\n');
@@ -76,11 +89,12 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         <div className="flex items-center gap-1 text-[12px]">
           {(
             [
-              { id: 'body', label: output.exit_code !== undefined ? 'Stdout' : 'Body' },
+              { id: 'body', label: isCliOutput ? 'Stdout' : 'Body' },
               ...(hasStderr ? [{ id: 'stderr' as const, label: 'Stderr' }] : []),
-              ...(output.exit_code === undefined
+              ...(!isCliOutput
                 ? [{ id: 'headers' as const, label: `Headers (${headerEntries.length})` }]
                 : []),
+              ...(hasRequest ? [{ id: 'request' as const, label: 'Request' }] : []),
               ...(screenshotB64 ? [{ id: 'screenshot' as const, label: 'Screenshot' }] : []),
               ...(diagCount > 0 ? [{ id: 'diagnostics' as const, label: `Diagnostics (${diagCount})` }] : []),
               { id: 'raw', label: 'Raw' },
