@@ -40,12 +40,17 @@ import { ToastStack, type ToastItem } from './components/ui/Toast';
 import { dumpFlowYaml, flowSpecToGraph, graphToFlowSpec, parseFlowYaml } from './flowSync';
 import { autoLayoutSpec, GRID_SNAP, wouldCreateCycle } from './lib/layout';
 import type { NodeTypeMeta } from './lib/nodeMeta';
+import {
+  VariableSuggestionsContext,
+  type VariableSuggestion,
+} from './lib/variableSuggestions';
 import type {
   EdgeSpec,
   FlowRunResult,
   FlowSpec,
   NodeSpec,
   RunStatus,
+  StoredEnvironment,
   StoredFlow,
   StoredRunSummary,
 } from './types';
@@ -208,6 +213,105 @@ function StudioInner() {
     }
     return {};
   }, [parsedSpec]);
+
+  const [defaultEnv, setDefaultEnv] = useState<StoredEnvironment | null>(null);
+  useEffect(() => {
+    void api
+      .listEnvironments()
+      .then((envs) => {
+        setDefaultEnv(envs.find((e) => e.is_default) ?? envs[0] ?? null);
+      })
+      .catch(() => {});
+  }, [activeTab]);
+
+  const variableSuggestions = useMemo<VariableSuggestion[]>(() => {
+    const list: VariableSuggestion[] = [];
+    const seen = new Set<string>();
+    const push = (item: VariableSuggestion) => {
+      if (seen.has(item.token)) return;
+      seen.add(item.token);
+      list.push(item);
+    };
+
+    for (const node of parsedSpec?.nodes ?? []) {
+      if (node.type === 'arrange' && node.config?.vars && typeof node.config.vars === 'object') {
+        for (const [k, v] of Object.entries(node.config.vars as Record<string, unknown>)) {
+          push({
+            token: `vars.${k}`,
+            label: `vars.${k}`,
+            category: 'Arrange',
+            preview: String(v),
+          });
+        }
+      }
+    }
+
+    if (defaultEnv) {
+      for (const [k, v] of Object.entries(defaultEnv.variables ?? {})) {
+        push({
+          token: `env.${k}`,
+          label: `env.${k}`,
+          category: 'Environment',
+          preview: v,
+        });
+      }
+      for (const k of defaultEnv.secret_keys ?? []) {
+        push({
+          token: `secret.${k}`,
+          label: `secret.${k}`,
+          category: 'Secret',
+          preview: '••••••',
+        });
+      }
+    }
+
+    const overlayByNode = new Map(
+      (canvasRunOverlay?.nodes ?? []).map((n) => [n.node_id, n])
+    );
+
+    for (const node of parsedSpec?.nodes ?? []) {
+      if (node.id === selectedNodeId || node.type === 'arrange' || node.type === 'assert') {
+        continue;
+      }
+      const prevRun = overlayByNode.get(node.id);
+      for (const key of Object.keys(node.extract ?? {})) {
+        push({
+          token: `nodes.${node.id}.extract.${key}`,
+          label: `nodes.${node.id}.extract.${key}`,
+          category: 'Node Extract',
+          preview: prevRun?.extracted?.[key],
+        });
+      }
+      if (node.type === 'cli_act') {
+        push({
+          token: `nodes.${node.id}.exit_code`,
+          label: `nodes.${node.id}.exit_code`,
+          category: 'Node Output',
+          preview: prevRun?.output?.exit_code != null ? String(prevRun.output.exit_code) : undefined,
+        });
+        push({
+          token: `nodes.${node.id}.stdout`,
+          label: `nodes.${node.id}.stdout`,
+          category: 'Node Output',
+        });
+      } else {
+        push({
+          token: `nodes.${node.id}.status_code`,
+          label: `nodes.${node.id}.status_code`,
+          category: 'Node Output',
+          preview:
+            prevRun?.output?.status_code != null ? String(prevRun.output.status_code) : undefined,
+        });
+        push({
+          token: `nodes.${node.id}.body`,
+          label: `nodes.${node.id}.body`,
+          category: 'Node Output',
+        });
+      }
+    }
+
+    return list;
+  }, [canvasRunOverlay, defaultEnv, parsedSpec, selectedNodeId]);
 
   const loadRunsForFlow = useCallback(async (flowId: string) => {
     setLoadingRuns(true);
@@ -899,6 +1003,7 @@ function StudioInner() {
   };
 
   return (
+    <VariableSuggestionsContext.Provider value={variableSuggestions}>
     <div
       className="flex h-screen flex-col overflow-hidden"
       style={{ background: 'var(--bg-canvas)', color: 'var(--text)' }}
@@ -1383,6 +1488,7 @@ function StudioInner() {
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
       />
     </div>
+    </VariableSuggestionsContext.Provider>
   );
 }
 
