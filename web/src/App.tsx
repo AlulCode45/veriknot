@@ -20,6 +20,13 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { CanvasControls } from './components/canvas/CanvasControls';
+import {
+  ExecutionConsole,
+  buildLogEntriesFromNodeResult,
+  buildLogEntriesFromRun,
+  makeConsoleEntry,
+  type ConsoleLogEntry,
+} from './components/canvas/ExecutionConsole';
 import { NodePicker } from './components/canvas/NodePicker';
 import type { OutputPortId } from './components/canvas/portConstants';
 import { VeriKnotEdge, type VeriKnotFlowEdge } from './components/canvas/VeriKnotEdge';
@@ -124,6 +131,12 @@ function StudioInner() {
   const [viewingHistoricalRun, setViewingHistoricalRun] = useState(false);
   const [running, setRunning] = useState(false);
   const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
+
+  const appendConsoleLogs = useCallback((entries: ConsoleLogEntry[]) => {
+    setConsoleLogs((prev) => [...prev, ...entries].slice(-300));
+  }, []);
 
   const [lastStatusByFlow, setLastStatusByFlow] = useState<Record<string, RunStatus>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -592,8 +605,11 @@ function StudioInner() {
       if (running || runningNodeId) return;
       setRunningNodeId(nodeId);
       setViewingHistoricalRun(false);
+      setConsoleOpen(true);
+      appendConsoleLogs([makeConsoleEntry('info', nodeId, `Running step "${nodeId}"...`, nodeId)]);
       try {
         const res = await api.runSingleNode(flowId, nodeId, yamlText);
+        appendConsoleLogs(buildLogEntriesFromNodeResult(res));
         setCanvasRunOverlay((prev) => {
           const base: FlowRunResult = prev ?? {
             run_id: `node-${Date.now()}`,
@@ -616,12 +632,14 @@ function StudioInner() {
             : `Step "${nodeId}" ${res.status.toLowerCase()} (${res.duration_ms} ms)`
         );
       } catch (err) {
-        pushToast('error', `Step run error: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        appendConsoleLogs([makeConsoleEntry('error', nodeId, `Step run error: ${msg}`, nodeId)]);
+        pushToast('error', `Step run error: ${msg}`);
       } finally {
         setRunningNodeId(null);
       }
     },
-    [parsedSpec, pushToast, running, runningNodeId, selectedFlowId, yamlText]
+    [appendConsoleLogs, parsedSpec, pushToast, running, runningNodeId, selectedFlowId, yamlText]
   );
 
   // Sync YAML -> React Flow graph
@@ -740,8 +758,29 @@ function StudioInner() {
       setRunning(true);
       setRunningNodeId(null);
       setViewingHistoricalRun(false);
+      setConsoleOpen(true);
+      appendConsoleLogs([
+        makeConsoleEntry(
+          'info',
+          'runner',
+          `Starting "${targetId}"${isCurrentDraft ? ' (unsaved draft)' : ''}...`
+        ),
+      ]);
 
-      const finishWithResult = async (res: FlowRunResult) => {
+      const finishWithResult = async (res: FlowRunResult, streamedNodes = false) => {
+        if (!streamedNodes) {
+          appendConsoleLogs(buildLogEntriesFromRun(res));
+        } else {
+          appendConsoleLogs([
+            makeConsoleEntry(
+              res.status === 'PASSED' ? 'pass' : 'error',
+              'runner',
+              `Finished ${res.status} in ${res.duration_ms} ms${
+                res.trace_id ? ` (trace ${res.trace_id.slice(0, 12)})` : ''
+              }`
+            ),
+          ]);
+        }
         setRunningNodeId(null);
         setCanvasRunOverlay(res);
         setSelectedRun(res);
@@ -775,8 +814,17 @@ function StudioInner() {
               });
             } else if (ev.type === 'node_started') {
               setRunningNodeId(ev.node_id);
+              appendConsoleLogs([
+                makeConsoleEntry(
+                  'info',
+                  ev.node_id,
+                  `Running [${ev.node_type}] (${ev.index + 1}/${ev.total_nodes})...`,
+                  ev.node_id
+                ),
+              ]);
             } else if (ev.type === 'node_finished') {
               setRunningNodeId((curr) => (curr === ev.result.node_id ? null : curr));
+              appendConsoleLogs(buildLogEntriesFromNodeResult(ev.result));
               setCanvasRunOverlay((prev) =>
                 prev
                   ? {
@@ -789,7 +837,7 @@ function StudioInner() {
                   : prev
               );
             } else if (ev.type === 'run_finished') {
-              void finishWithResult(ev.result);
+              void finishWithResult(ev.result, true);
             }
           },
           onError: async (message) => {
@@ -800,12 +848,12 @@ function StudioInner() {
                 await finishWithResult(res);
                 return;
               } catch (err) {
-                pushToast(
-                  'error',
-                  `Run error: ${err instanceof Error ? err.message : String(err)}`
-                );
+                const msg = err instanceof Error ? err.message : String(err);
+                appendConsoleLogs([makeConsoleEntry('error', 'runner', `Run error: ${msg}`)]);
+                pushToast('error', `Run error: ${msg}`);
               }
             } else {
+              appendConsoleLogs([makeConsoleEntry('error', 'runner', `Run error: ${message}`)]);
               pushToast('error', `Run error: ${message}`);
             }
             setRunningNodeId(null);
@@ -820,12 +868,14 @@ function StudioInner() {
         const res = await api.runFlow(targetId, isCurrentDraft ? currentYaml : undefined);
         await finishWithResult(res);
       } catch (err) {
-        pushToast('error', `Run error: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        appendConsoleLogs([makeConsoleEntry('error', 'runner', `Run error: ${msg}`)]);
+        pushToast('error', `Run error: ${msg}`);
         setRunningNodeId(null);
         setRunning(false);
       }
     },
-    [edges, loadRunsForFlow, nodes, parsedSpec, pushToast, saveState, selectedFlowId, yamlText]
+    [appendConsoleLogs, edges, loadRunsForFlow, nodes, parsedSpec, pushToast, saveState, selectedFlowId, yamlText]
   );
 
   const handleDeleteCurrentFlow = async () => {
@@ -1088,7 +1138,8 @@ function StudioInner() {
 
         {activeTab === 'editor' && (
           <>
-            <main className="relative flex-1 overflow-hidden">
+            <main className="flex flex-1 flex-col overflow-hidden">
+              <div className="relative flex-1 overflow-hidden">
               {parsedSpec && parsedSpec.nodes.length === 0 ? (
                 /* Empty Canvas State */
                 <div className="flex h-full items-center justify-center p-6">
@@ -1221,7 +1272,7 @@ function StudioInner() {
                 locked={canvasLocked}
                 showMinimap={showMinimap}
                 running={running}
-                canRun={Boolean(selectedFlowId)}
+                canRun={Boolean(parsedSpec && parsedSpec.nodes.length > 0)}
                 readOnly={viewingHistoricalRun}
                 lastRunBanner={canvasRunOverlay}
                 onZoomIn={() => rf.zoomIn()}
@@ -1259,6 +1310,24 @@ function StudioInner() {
                   <PanelRightOpen className="h-4 w-4" />
                 </button>
               )}
+              </div>
+
+              <ExecutionConsole
+                open={consoleOpen}
+                running={running || Boolean(runningNodeId)}
+                logs={consoleLogs}
+                canViewRun={Boolean(canvasRunOverlay)}
+                onToggleOpen={() => setConsoleOpen((v) => !v)}
+                onClear={() => setConsoleLogs([])}
+                onSelectNode={(nodeId) => {
+                  setSelectedNodeId(nodeId);
+                  setRightCollapsed(false);
+                }}
+                onViewRuns={() => {
+                  if (canvasRunOverlay) setSelectedRun(canvasRunOverlay);
+                  setActiveTab('runs');
+                }}
+              />
             </main>
 
             {/* Resizable & Collapsible Right Panel */}
