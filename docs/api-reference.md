@@ -38,3 +38,18 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 | `GET` | `/api/v1/maintenance` | Daftar seluruh maintenance window (alert silence). |
 | `POST` | `/api/v1/maintenance` | Simpan/update maintenance window (`id`, `name`, `flow_id` opsional, `starts_at`, `ends_at` RFC3339, `reason`, `enabled`). |
 | `DELETE` | `/api/v1/maintenance/{id}` | Hapus maintenance window. |
+| `GET` | `/metrics` | Metrik Prometheus Text Exposition (`veriknot_flow_up`, `veriknot_flow_uptime_ratio_24h`, `veriknot_flow_latency_p50_ms_24h`, `veriknot_flow_latency_p95_ms_24h`, `veriknot_flow_in_maintenance`). |
+
+---
+
+## Prometheus Scrape Config
+
+```yaml
+scrape_configs:
+  - job_name: veriknot
+    metrics_path: /metrics
+    # authorization:
+    #   credentials: "<VERIKNOT_ADMIN_TOKEN>"
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+```

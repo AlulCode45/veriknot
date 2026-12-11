@@ -56,6 +56,15 @@ enum Commands {
         /// Origin allowed for cross-origin API requests (repeatable; default: same-origin only)
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origins: Vec<String>,
+        /// Watch a directory for *.veriknot.yaml files and auto-sync them (GitOps)
+        #[arg(long, env = "VERIKNOT_WATCH_DIR", value_name = "DIR")]
+        watch_dir: Option<PathBuf>,
+        /// Delete flows from SQLite when their YAML file is removed from --watch-dir
+        #[arg(long)]
+        watch_dir_prune: bool,
+        /// Retain run history for this many days before automatic pruning
+        #[arg(long, default_value_t = 30, env = "VERIKNOT_RETENTION_DAYS")]
+        retention_days: i64,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -121,6 +130,9 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             block_private_networks,
             allow_hosts,
             cors_origins,
+            watch_dir,
+            watch_dir_prune,
+            retention_days,
         } => {
             let storage = Arc::new(Storage::connect(&db).await?);
             if storage.list_flows().await?.is_empty() {
@@ -134,9 +146,26 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 allow_hosts,
             };
             let executor = Arc::new(FlowExecutor::with_policy(!disable_cli_runner, policy));
-            let scheduler = Arc::new(Scheduler::new(storage.clone(), executor, concurrency));
+            let scheduler = Arc::new(
+                Scheduler::new(storage.clone(), executor, concurrency)
+                    .with_retention_days(retention_days),
+            );
 
             let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            let watch_handle = watch_dir.map(|dir| {
+                let st = storage.clone();
+                let rx = shutdown_rx.clone();
+                tokio::spawn(async move {
+                    veriknot_scheduler::watch_flows_dir(
+                        dir,
+                        st,
+                        watch_dir_prune,
+                        std::time::Duration::from_secs(5),
+                        rx,
+                    )
+                    .await
+                })
+            });
             let sched_handle = {
                 let s = scheduler.clone();
                 tokio::spawn(async move { s.start(shutdown_rx).await })
@@ -160,6 +189,9 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             let server_res = veriknot_server::serve_with_options(addr, state, opts).await;
             let _ = shutdown_tx.send(true);
             let _ = sched_handle.await;
+            if let Some(wh) = watch_handle {
+                let _ = wh.await;
+            }
             server_res?;
             Ok(ExitCode::SUCCESS)
         }

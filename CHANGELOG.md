@@ -5,6 +5,9 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 ## [Unreleased]
 
 ### Added
+- **Prometheus `/metrics` & GitOps Folder Sync (Langkah 15):**
+  - `veriknot-server`: endpoint `GET /metrics` (Prometheus Text Exposition Format) untuk status `veriknot_flow_up`, `veriknot_flow_uptime_ratio_24h`, `veriknot_flow_runs_24h`, `veriknot_flow_latency_p50_ms_24h`, `veriknot_flow_latency_p95_ms_24h`, dan `veriknot_flow_in_maintenance` (ikut dilindungi `--admin-token`).
+  - `veriknot-scheduler` & `veriknot-cli`: `--watch-dir` (`VERIKNOT_WATCH_DIR`) untuk hot-reload file `*.veriknot.yaml`, `--watch-dir-prune`, dan `--retention-days` (`VERIKNOT_RETENTION_DAYS`, default `30`).
 - **Infrastructure Monitors & Maintenance Windows (Langkah 14):**
   - `veriknot-runners`: `TcpActRunner` (`type: tcp_act`, koneksi & banner opsional), `DnsActRunner` (`type: dns_act`, resolusi `A`/`AAAA`/`ANY` & verifikasi IP), dan `TlsActRunner` (`type: tls_act`, TLS handshake + cek sisa masa berlaku sertifikat X.509 `min_days_remaining`), terintegrasi dengan `--block-private-networks`.
   - `veriknot-storage`, `veriknot-scheduler`, `veriknot-server`: tabel `maintenance_windows`, endpoint `/api/v1/maintenance`, penekanan pengiriman alert (`delivery_status = "SUPPRESSED"`) saat maintenance aktif, dan flag `in_maintenance` pada `/api/v1/status`.

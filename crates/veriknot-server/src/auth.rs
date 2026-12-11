@@ -111,14 +111,15 @@ fn is_public(path: &str) -> bool {
     matches!(path, "/api/v1/health" | "/api/v1/status") || path.starts_with("/api/v1/auth/")
 }
 
-/// Middleware guarding every `/api/*` route except health, the public status summary, and auth.
+/// Middleware guarding `/api/*` (except health, public status, and auth) and `/metrics`.
 pub async fn require_auth(
     State(auth): State<Arc<AuthState>>,
     req: Request,
     next: Next,
 ) -> Response {
     let path = req.uri().path();
-    if !auth.required() || !path.starts_with("/api/") || is_public(path) {
+    let guarded = (path.starts_with("/api/") && !is_public(path)) || path == "/metrics";
+    if !auth.required() || !guarded {
         return next.run(req).await;
     }
     if auth.is_authenticated(req.headers()) {

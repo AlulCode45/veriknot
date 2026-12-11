@@ -94,10 +94,16 @@ Menjalankan server HTTP Axum, embedded React Flow Studio, dan background Cron sc
 
 ```bash
 veriknot serve --host 127.0.0.1 --port 8080 --db sqlite://veriknot.db --concurrency 16 [--disable-cli-runner] \
-  [--admin-token <TOKEN>] [--block-private-networks] [--allow-host <HOST>]... [--cors-origin <ORIGIN>]...
+  [--admin-token <TOKEN>] [--block-private-networks] [--allow-host <HOST>]... [--cors-origin <ORIGIN>]... \
+  [--watch-dir <DIR>] [--watch-dir-prune] [--retention-days 30]
 ```
 
 Gunakan `--disable-cli-runner` saat menjalankan server di lingkungan bersama (*shared/untrusted*) untuk menonaktifkan eksekusi node `cli_act`.
+
+### Opsi GitOps & Retensi
+- `--watch-dir <DIR>` (atau env `VERIKNOT_WATCH_DIR`): memantau direktori `*.veriknot.yaml` / `*.veriknot.yml` setiap 5 detik dan otomatis melakukan sinkronisasi ke SQLite (hot reload).
+- `--watch-dir-prune`: menghapus flow di database saat file YAML-nya dihapus dari `--watch-dir`.
+- `--retention-days <N>` (atau env `VERIKNOT_RETENTION_DAYS`, default `30`): masa simpan riwayat run sebelum dibersihkan otomatis oleh scheduler.
 
 ### Opsi keamanan
 - `--admin-token <TOKEN>` (atau env `VERIKNOT_ADMIN_TOKEN`): mewajibkan token untuk semua `/api/*` kecuali health, status publik, dan auth. Lihat [Security & Hardening](security.md).

@@ -17,7 +17,7 @@ Perilaku saat token diset:
 | Rute | Akses |
 |---|---|
 | `GET /api/v1/health`, `GET /api/v1/status`, `/api/v1/auth/*`, aset Web Studio, `/status` | Publik |
-| Semua `/api/*` lainnya (flow, run, environment, alert, import, template) | Wajib `Authorization: Bearer <token>` **atau** cookie sesi |
+| Semua `/api/*` lainnya & `/metrics` (flow, run, environment, alert, import, template, Prometheus) | Wajib `Authorization: Bearer <token>` **atau** cookie sesi |
 
 - Web Studio menampilkan layar *Sign in*. Login memanggil `POST /api/v1/auth/login` dan server mengeluarkan cookie `veriknot_session` (`HttpOnly`, `SameSite=Strict`, 30 hari). Cookie berisi hash turunan token, bukan token itu sendiri.
 - Skrip/CI memakai header Bearer: `curl -H "Authorization: Bearer $VERIKNOT_ADMIN_TOKEN" http://host:8080/api/v1/flows`.

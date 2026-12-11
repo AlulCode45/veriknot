@@ -12,6 +12,9 @@ use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType,
 use veriknot_runners::FlowExecutor;
 use veriknot_storage::{Storage, StoredAlertEvent};
 
+pub mod sync;
+pub use sync::{sync_dir_once, watch_flows_dir, DirSyncState, SyncReport};
+
 /// Normalize 5-field standard cron (`* * * * *`) into 6-field cron (`0 * * * * *`) required by `cron` crate.
 pub fn normalize_cron_expr(expr: &str) -> Result<String> {
     let parts: Vec<&str> = expr.split_whitespace().collect();
@@ -49,6 +52,11 @@ impl Scheduler {
             concurrency: Arc::new(Semaphore::new(max_concurrency.max(1))),
             retention_days: 30,
         }
+    }
+
+    pub fn with_retention_days(mut self, days: i64) -> Self {
+        self.retention_days = days.max(1);
+        self
     }
 
     /// Execute a single stored flow by ID, honoring `skip_if_running` overlap policy and dispatching alerts.

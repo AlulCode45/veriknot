@@ -27,6 +27,7 @@ use veriknot_scheduler::Scheduler;
 use veriknot_storage::Storage;
 
 mod auth;
+mod metrics;
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
@@ -141,6 +142,20 @@ async fn health() -> Json<Value> {
 
 async fn list_templates() -> Json<Value> {
     Json(serde_json::to_value(veriknot_core::builtin_templates()).unwrap())
+}
+
+async fn prometheus_metrics(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let body = metrics::render_prometheus(&state.storage)
+        .await
+        .map_err(internal_err)?;
+    Ok((
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        body,
+    )
+        .into_response())
 }
 
 async fn get_public_status(
@@ -560,6 +575,7 @@ pub fn build_router(state: AppState) -> Router {
 pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router {
     let api = Router::new()
         .route("/api/v1/health", get(health))
+        .route("/metrics", get(prometheus_metrics))
         .route("/api/v1/status", get(get_public_status))
         .route("/api/v1/templates", get(list_templates))
         .route("/api/v1/import", post(import_flow))
@@ -856,6 +872,13 @@ edges: []
             .await
             .unwrap();
         assert_eq!(mw_del.status(), StatusCode::OK);
+
+        // Prometheus /metrics endpoint
+        let prom_resp = client.get(format!("{base}/metrics")).send().await.unwrap();
+        assert_eq!(prom_resp.status(), StatusCode::OK);
+        let prom_body = prom_resp.text().await.unwrap();
+        assert!(prom_body.contains("veriknot_flow_up{flow_id=\"ping-flow\""));
+        assert!(prom_body.contains("veriknot_flow_uptime_ratio_24h{flow_id=\"ping-flow\""));
     }
 
     #[tokio::test]
@@ -887,6 +910,15 @@ edges: []
             .await
             .unwrap();
         assert_eq!(denied_run.status(), StatusCode::UNAUTHORIZED);
+        let denied_metrics = client.get(format!("{base}/metrics")).send().await.unwrap();
+        assert_eq!(denied_metrics.status(), StatusCode::UNAUTHORIZED);
+        let ok_metrics = client
+            .get(format!("{base}/metrics"))
+            .bearer_auth("s3cret-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok_metrics.status(), StatusCode::OK);
         for public in ["/api/v1/health", "/api/v1/status", "/api/v1/auth/status"] {
             let resp = client.get(format!("{base}{public}")).send().await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK, "{public} should be public");
