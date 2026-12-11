@@ -96,7 +96,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       className="relative select-none"
       style={{
         width: 264,
-        minHeight: 96,
+        minHeight: 104,
         opacity: disabled ? 0.55 : 1,
         transition: 'box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out)',
       }}
@@ -485,16 +485,18 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         )}
       </div>
 
-      {/* Input Handle (Left, aligned upper-middle) */}
+      {/* Input Handle (Left, aligned center) */}
       <Handle
         type="target"
         position={Position.Left}
+        className="vk-handle"
         aria-label={`Input for ${spec.name || spec.id}`}
         style={{
           top: INPUT_PORT_TOP_PX,
-          left: -10,
-          width: 20,
-          height: 20,
+          left: -14,
+          width: 28,
+          height: 28,
+          zIndex: 10,
           background: 'transparent',
           border: 'none',
           display: 'flex',
@@ -503,19 +505,20 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         }}
       >
         <span
+          className="vk-handle-dot"
           style={{
-            width: 10,
-            height: 10,
+            width: 14,
+            height: 14,
             borderRadius: '9999px',
             background: 'var(--surface-2)',
             border: '2px solid var(--surface-1)',
-            boxShadow: '0 0 0 1px var(--border-strong)',
+            boxShadow: '0 0 0 1.5px var(--border-strong)',
             pointerEvents: 'none',
           }}
         />
       </Handle>
 
-      {/* Output Handles (Right, fixed shared offsets: 28, 48, 68) */}
+      {/* Output Handles (Right, fixed shared offsets: 24, 52, 80) */}
       {OUTPUT_PORTS.map((port) => {
         const isConnected = connectedPorts.includes(port.id);
         const showLabel = isConnected || hovered || selected;
@@ -526,12 +529,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               type="source"
               id={port.id}
               position={Position.Right}
+              className="vk-handle"
               aria-label={`${port.label} output port for ${spec.name || spec.id}`}
               style={{
                 top: port.topPx,
-                right: -10,
-                width: 20,
-                height: 20,
+                right: -14,
+                width: 28,
+                height: 28,
+                zIndex: 10,
                 background: 'transparent',
                 border: 'none',
                 display: 'flex',
@@ -540,15 +545,16 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               }}
             >
               <span
+                className="vk-handle-dot"
                 style={{
-                  width: 10,
-                  height: 10,
+                  width: 14,
+                  height: 14,
                   borderRadius: '9999px',
                   background: isConnected ? port.colorVar : 'var(--surface-1)',
                   border: isConnected
                     ? '2px solid var(--surface-1)'
-                    : `2px solid ${port.colorVar}`,
-                  boxShadow: isConnected ? `0 0 0 1px ${port.colorVar}` : 'none',
+                    : `2.5px solid ${port.colorVar}`,
+                  boxShadow: isConnected ? `0 0 0 1.5px ${port.colorVar}` : 'none',
                   pointerEvents: 'none',
                 }}
               />
@@ -556,10 +562,10 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
             {showLabel && (
               <div
-                className="nodrag nopan pointer-events-auto absolute flex items-center gap-1"
+                className="pointer-events-none absolute flex items-center gap-1"
                 style={{
                   top: port.topPx,
-                  left: 'calc(100% + 10px)',
+                  left: 'calc(100% + 18px)',
                   transform: 'translateY(-50%)',
                 }}
               >
@@ -572,7 +578,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                     }}
                     aria-label={`Add step connected to ${port.label} port`}
                     title={`Add step on ${port.label}`}
-                    className="inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors"
+                    className="nodrag nopan pointer-events-auto inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors"
                     style={{
                       background: 'var(--surface-1)',
                       borderColor: port.colorVar,

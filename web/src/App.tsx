@@ -1240,6 +1240,7 @@ function StudioInner() {
                   }}
                   onPaneClick={() => setSelectedNodeId(null)}
                   onConnect={onConnect}
+                  connectionRadius={44}
                   nodesDraggable={!canvasLocked && !viewingHistoricalRun}
                   nodesConnectable={!canvasLocked && !viewingHistoricalRun}
                   snapToGrid

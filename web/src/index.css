@@ -41,6 +41,16 @@ textarea.vk-mono {
   cursor: grabbing;
 }
 
+.vk-handle {
+  cursor: crosshair !important;
+}
+.vk-handle-dot {
+  transition: transform 120ms ease-out;
+}
+.vk-handle:hover .vk-handle-dot {
+  transform: scale(1.25);
+}
+
 .react-flow__minimap {
   background: var(--surface-1);
   border: 1px solid var(--border);
