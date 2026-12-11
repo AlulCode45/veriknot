@@ -112,6 +112,11 @@ impl Scheduler {
 
     async fn process_alerts(&self, flow_name: &str, result: &FlowRunResult) -> Result<()> {
         let rules = self.storage.list_alert_rules_for_flow(&result.flow_id).await?;
+        let active_window = self
+            .storage
+            .find_active_maintenance_window(&result.flow_id, Utc::now())
+            .await?;
+
         for rule in rules {
             let (new_count, new_state, maybe_event) = evaluate_alert_transition(
                 result.status,
@@ -124,6 +129,29 @@ impl Scheduler {
                 .await?;
 
             if let Some(event_type) = maybe_event {
+                let event_label = match event_type {
+                    AlertEventType::Failure => "FAILURE",
+                    AlertEventType::Recovery => "RECOVERY",
+                };
+
+                if let Some(ref win) = active_window {
+                    self.storage
+                        .record_alert_event(&StoredAlertEvent {
+                            id: Uuid::new_v4().to_string(),
+                            alert_rule_id: rule.id.clone(),
+                            flow_run_id: result.run_id.clone(),
+                            event_type: event_label.to_string(),
+                            delivery_status: "SUPPRESSED".to_string(),
+                            error_message: Some(format!(
+                                "Silenced by maintenance window '{}'",
+                                win.name
+                            )),
+                            sent_at: Utc::now(),
+                        })
+                        .await?;
+                    continue;
+                }
+
                 let Some(channel) = self.storage.get_alert_channel(&rule.channel_id).await? else {
                     continue;
                 };
@@ -149,11 +177,6 @@ impl Scheduler {
                         },
                         Err(e) => ("FAILED".to_string(), Some(e.to_string())),
                     };
-
-                let event_label = match event_type {
-                    AlertEventType::Failure => "FAILURE",
-                    AlertEventType::Recovery => "RECOVERY",
-                };
 
                 self.storage
                     .record_alert_event(&StoredAlertEvent {
@@ -388,5 +411,85 @@ edges: []
             .await
             .unwrap();
         assert!(skipped.is_none());
+    }
+
+    #[tokio::test]
+    async fn tc015_maintenance_window_suppresses_alert_delivery() {
+        use axum::{routing::post, Json, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::net::TcpListener;
+        use veriknot_core::parse_flow_yaml;
+
+        let delivered = Arc::new(AtomicUsize::new(0));
+        let delivered_clone = delivered.clone();
+        let hook_app = Router::new().route(
+            "/hook",
+            post(move |Json(_body): Json<serde_json::Value>| {
+                let d = delivered_clone.clone();
+                async move {
+                    d.fetch_add(1, Ordering::SeqCst);
+                    "ok"
+                }
+            }),
+        );
+        let hook_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hook_addr = hook_listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(hook_listener, hook_app).await.unwrap() });
+
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let yaml = r#"
+schema_version: 1
+id: mw-test-flow
+name: "Maintenance Flow"
+nodes:
+  - id: fail_cmd
+    type: cli_act
+    config:
+      command: "sh"
+      args: ["-c", "exit 1"]
+    assertions:
+      - type: exit_code
+        expect: 0
+edges: []
+"#;
+        let spec = parse_flow_yaml(yaml).unwrap();
+        storage.upsert_flow(&spec, yaml, true).await.unwrap();
+        storage
+            .upsert_alert_channel(
+                "ch-mw",
+                "Hook",
+                "webhook",
+                &serde_json::json!({ "url": format!("http://{hook_addr}/hook") }),
+                true,
+            )
+            .await
+            .unwrap();
+        storage
+            .upsert_alert_rule("rule-mw", "mw-test-flow", "ch-mw", 1, true)
+            .await
+            .unwrap();
+
+        let now = Utc::now();
+        storage
+            .upsert_maintenance_window(
+                "mw-1",
+                "Deploy Window",
+                Some("mw-test-flow"),
+                now - chrono::Duration::minutes(5),
+                now + chrono::Duration::minutes(5),
+                Some("Release deploy"),
+                true,
+            )
+            .await
+            .unwrap();
+
+        let sched = Scheduler::new(storage, Arc::new(FlowExecutor::new()), 2);
+        let res = sched
+            .run_once_for_flow("mw-test-flow", "cron", HashMap::new(), HashMap::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Failed);
+        assert_eq!(delivered.load(Ordering::SeqCst), 0);
     }
 }

@@ -4,6 +4,7 @@ pub mod cli;
 pub mod executor;
 pub mod graphql;
 pub mod http;
+pub mod net;
 pub mod policy;
 pub mod ws;
 
@@ -13,6 +14,7 @@ pub use cli::CliActRunner;
 pub use executor::FlowExecutor;
 pub use graphql::GraphqlActRunner;
 pub use http::HttpActRunner;
+pub use net::{DnsActRunner, TcpActRunner, TlsActRunner};
 pub use policy::NetworkPolicy;
 pub use ws::WsActRunner;
 
@@ -739,5 +741,86 @@ edges: []
             .as_deref()
             .unwrap()
             .contains("disabled"));
+    }
+
+    #[tokio::test]
+    async fn tc014_tcp_dns_and_tls_runners_with_policy() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // Local TCP banner server
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tcp_addr = tcp_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = tcp_listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 32];
+                    let _ = stream.read(&mut buf).await;
+                    let _ = stream.write_all(b"PONG\r\n").await;
+                });
+            }
+        });
+
+        let yaml = format!(
+            r#"
+schema_version: 1
+id: net-checks
+name: "TCP & DNS"
+nodes:
+  - id: tcp_ping
+    type: tcp_act
+    config:
+      host: "127.0.0.1"
+      port: {port}
+      send: "PING\r\n"
+      expect_banner: true
+    assertions:
+      - type: contains
+        target: body
+        expect: "PONG"
+  - id: dns_local
+    type: dns_act
+    config:
+      host: "localhost"
+      record_type: ANY
+edges:
+  - from: tcp_ping
+    source_port: pass
+    to: dns_local
+"#,
+            port = tcp_addr.port()
+        );
+        let flow = parse_flow_yaml(&yaml).unwrap();
+        let res = FlowExecutor::new()
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(res.status, RunStatus::Passed);
+        assert_eq!(res.nodes[0].status, RunStatus::Passed);
+        assert_eq!(res.nodes[1].status, RunStatus::Passed);
+
+        // SSRF policy blocks tcp_act to loopback unless allowlisted
+        let strict = FlowExecutor::with_policy(
+            true,
+            NetworkPolicy {
+                block_private: true,
+                allow_hosts: Vec::new(),
+            },
+        );
+        let blocked = strict
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(blocked.status, RunStatus::Failed);
+        assert!(blocked.nodes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("blocked by network policy"));
+
+        // TLS expiry threshold check
+        let ok_tls = crate::net::evaluate_tls_expiry(45, 14);
+        assert!(ok_tls.passed);
+        let warn_tls = crate::net::evaluate_tls_expiry(5, 14);
+        assert!(!warn_tls.passed);
     }
 }

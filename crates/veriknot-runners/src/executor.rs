@@ -3,6 +3,7 @@ use crate::browser::BrowserActRunner;
 use crate::cli::CliActRunner;
 use crate::graphql::GraphqlActRunner;
 use crate::http::HttpActRunner;
+use crate::net::{DnsActRunner, TcpActRunner, TlsActRunner};
 use crate::policy::NetworkPolicy;
 use crate::ws::WsActRunner;
 use crate::NodeRunner;
@@ -26,6 +27,9 @@ pub struct FlowExecutor {
     graphql_runner: GraphqlActRunner,
     ws_runner: WsActRunner,
     browser_runner: BrowserActRunner,
+    tcp_runner: TcpActRunner,
+    dns_runner: DnsActRunner,
+    tls_runner: TlsActRunner,
     allow_cli_runner: bool,
     policy: NetworkPolicy,
 }
@@ -54,6 +58,9 @@ impl FlowExecutor {
             graphql_runner: GraphqlActRunner::new(),
             ws_runner: WsActRunner::new(),
             browser_runner: BrowserActRunner::new(),
+            tcp_runner: TcpActRunner::new(),
+            dns_runner: DnsActRunner::new(),
+            tls_runner: TlsActRunner::new(),
             allow_cli_runner,
             policy,
         }
@@ -70,6 +77,20 @@ impl FlowExecutor {
             "http_act" | "graphql_act" | "ws_act" => {
                 if let Some(u) = cfg_url {
                     urls.push(ctx.interpolate_str(u));
+                }
+            }
+            "tcp_act" | "tls_act" => {
+                if let Some(host) = node.config.get("host").and_then(|v| v.as_str()) {
+                    let h = ctx.interpolate_str(host.trim());
+                    let default_port = if node.node_type == "tls_act" { 443 } else { 80 };
+                    let port = node
+                        .config
+                        .get("port")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(default_port);
+                    if !h.is_empty() {
+                        urls.push(format!("tcp://{h}:{port}"));
+                    }
                 }
             }
             "browser_act" => {
@@ -434,6 +455,18 @@ impl FlowExecutor {
                 let res = self.ws_runner.execute(node, ctx).await;
                 self.finish_runner_attempt(node, attempt, start, res)
             }
+            "tcp_act" => {
+                let res = self.tcp_runner.execute(node, ctx).await;
+                self.finish_runner_attempt(node, attempt, start, res)
+            }
+            "dns_act" => {
+                let res = self.dns_runner.execute_dns(node, ctx).await;
+                self.finish_runner_with_outcomes(node, ctx, attempt, start, res)
+            }
+            "tls_act" => {
+                let res = self.tls_runner.execute_tls(node, ctx).await;
+                self.finish_runner_with_outcomes(node, ctx, attempt, start, res)
+            }
             "browser_act" => {
                 match self
                     .browser_runner
@@ -576,6 +609,59 @@ impl FlowExecutor {
                 extracted: HashMap::new(),
                 assertions: Vec::new(),
                 error: Some(format!("Unsupported node type '{other}'")),
+            },
+        }
+    }
+
+    fn finish_runner_with_outcomes(
+        &self,
+        node: &NodeSpec,
+        ctx: &ExecutionContext,
+        attempt: u32,
+        start: Instant,
+        res: Result<(NodeOutput, Vec<AssertionOutcome>)>,
+    ) -> NodeExecutionResult {
+        match res {
+            Ok((output, mut outcomes)) => {
+                for o in &mut outcomes {
+                    o.message = ctx.redact_str(&o.message);
+                    o.actual = ctx.redact_str(&o.actual);
+                }
+                let extra: Vec<AssertionOutcome> = node
+                    .assertions
+                    .iter()
+                    .map(|r| evaluate_assertion(&output, r))
+                    .collect();
+                outcomes.extend(extra);
+
+                let extracted = extract_values(&output, &node.extract);
+                let all_passed = outcomes.iter().all(|a| a.passed);
+                NodeExecutionResult {
+                    node_id: node.id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: if all_passed {
+                        RunStatus::Passed
+                    } else {
+                        RunStatus::Failed
+                    },
+                    duration_ms: output.latency_ms,
+                    attempts: attempt,
+                    output: Some(output),
+                    extracted,
+                    assertions: outcomes,
+                    error: None,
+                }
+            }
+            Err(err) => NodeExecutionResult {
+                node_id: node.id.clone(),
+                node_type: node.node_type.clone(),
+                status: RunStatus::Error,
+                duration_ms: start.elapsed().as_millis() as u64,
+                attempts: attempt,
+                output: None,
+                extracted: HashMap::new(),
+                assertions: Vec::new(),
+                error: Some(ctx.redact_str(&err.to_string())),
             },
         }
     }

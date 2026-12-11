@@ -64,6 +64,7 @@ pub struct FlowStatusEntry {
     pub cron_expr: Option<String>,
     pub enabled: bool,
     pub current_status: String,
+    pub in_maintenance: bool,
     pub uptime_pct: Option<f64>,
     pub p95_ms: Option<i64>,
     pub last_run_at: Option<DateTime<Utc>>,
@@ -108,6 +109,18 @@ pub struct StoredAlertEvent {
     pub delivery_status: String,
     pub error_message: Option<String>,
     pub sent_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredMaintenanceWindow {
+    pub id: String,
+    pub name: String,
+    pub flow_id: Option<String>,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub reason: Option<String>,
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
 }
 
 /// Public representation of an environment (secret values are never exposed; only key names).
@@ -257,6 +270,99 @@ impl Storage {
         Ok(())
     }
 
+    pub async fn list_maintenance_windows(&self) -> Result<Vec<StoredMaintenanceWindow>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, name, flow_id, starts_at, ends_at, reason, enabled, created_at
+            FROM maintenance_windows
+            ORDER BY starts_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        rows.into_iter()
+            .map(|r| {
+                let starts: String = r.try_get("starts_at")?;
+                let ends: String = r.try_get("ends_at")?;
+                let created: String = r.try_get("created_at")?;
+                Ok(StoredMaintenanceWindow {
+                    id: r.try_get("id")?,
+                    name: r.try_get("name")?,
+                    flow_id: r.try_get("flow_id")?,
+                    starts_at: DateTime::parse_from_rfc3339(&starts)?.with_timezone(&Utc),
+                    ends_at: DateTime::parse_from_rfc3339(&ends)?.with_timezone(&Utc),
+                    reason: r.try_get("reason")?,
+                    enabled: r.try_get::<i64, _>("enabled")? != 0,
+                    created_at: DateTime::parse_from_rfc3339(&created)?.with_timezone(&Utc),
+                })
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_maintenance_window(
+        &self,
+        id: &str,
+        name: &str,
+        flow_id: Option<&str>,
+        starts_at: DateTime<Utc>,
+        ends_at: DateTime<Utc>,
+        reason: Option<&str>,
+        enabled: bool,
+    ) -> Result<()> {
+        let now = Utc::now().to_rfc3339();
+        sqlx::query(
+            r#"
+            INSERT INTO maintenance_windows (id, name, flow_id, starts_at, ends_at, reason, enabled, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                flow_id = excluded.flow_id,
+                starts_at = excluded.starts_at,
+                ends_at = excluded.ends_at,
+                reason = excluded.reason,
+                enabled = excluded.enabled
+            "#,
+        )
+        .bind(id)
+        .bind(name)
+        .bind(flow_id)
+        .bind(starts_at.to_rfc3339())
+        .bind(ends_at.to_rfc3339())
+        .bind(reason)
+        .bind(if enabled { 1i64 } else { 0i64 })
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_maintenance_window(&self, id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM maintenance_windows WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn find_active_maintenance_window(
+        &self,
+        flow_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<StoredMaintenanceWindow>> {
+        let windows = self.list_maintenance_windows().await?;
+        Ok(windows.into_iter().find(|w| {
+            w.enabled
+                && w.starts_at <= now
+                && w.ends_at >= now
+                && w.flow_id
+                    .as_deref()
+                    .map(|fid| fid == flow_id)
+                    .unwrap_or(true)
+        }))
+    }
+
     pub async fn list_runs(&self, flow_id: &str, limit: i64) -> Result<Vec<StoredRunSummary>> {
         let rows = sqlx::query(
             r#"
@@ -390,6 +496,10 @@ impl Storage {
 
         for flow in flows {
             let metrics = self.get_flow_metrics(&flow.id, window_hours).await?;
+            let in_maintenance = self
+                .find_active_maintenance_window(&flow.id, Utc::now())
+                .await?
+                .is_some();
             let mut recent = self.list_runs(&flow.id, max_ticks.clamp(1, 60)).await?;
             let latest_status = recent.first().map(|r| r.status.clone());
             let last_run_at = recent.first().map(|r| r.started_at);
@@ -428,6 +538,7 @@ impl Storage {
                 cron_expr: flow.cron_expr,
                 enabled: flow.enabled,
                 current_status: current_status.to_string(),
+                in_maintenance,
                 uptime_pct: metrics.uptime_pct,
                 p95_ms: metrics.p95_ms,
                 last_run_at,
@@ -978,5 +1089,54 @@ edges: []
         assert_eq!(status.flows[0].current_status, "degraded");
         assert_eq!(status.overall_status, "degraded");
         assert_eq!(status.flows[0].recent_runs.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn storage_maintenance_windows_active_and_global() {
+        let storage = Storage::in_memory().await.unwrap();
+        let now = Utc::now();
+        // Global active window
+        storage
+            .upsert_maintenance_window(
+                "mw-global",
+                "DB Upgrade",
+                None,
+                now - Duration::minutes(10),
+                now + Duration::minutes(20),
+                Some("Scheduled maintenance"),
+                true,
+            )
+            .await
+            .unwrap();
+        let hit = storage
+            .find_active_maintenance_window("any-flow", now)
+            .await
+            .unwrap();
+        assert_eq!(hit.unwrap().id, "mw-global");
+
+        // Disable global, add flow-specific active window
+        storage.delete_maintenance_window("mw-global").await.unwrap();
+        storage
+            .upsert_maintenance_window(
+                "mw-flow",
+                "API Deploy",
+                Some("checkout-flow"),
+                now - Duration::minutes(5),
+                now + Duration::minutes(10),
+                None,
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(storage
+            .find_active_maintenance_window("checkout-flow", now)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .find_active_maintenance_window("other-flow", now)
+            .await
+            .unwrap()
+            .is_none());
     }
 }

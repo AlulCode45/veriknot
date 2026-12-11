@@ -10,6 +10,7 @@ import type {
   StoredAlertRule,
   StoredEnvironment,
   StoredFlow,
+  StoredMaintenanceWindow,
   StoredRunSummary,
 } from './types';
 
@@ -98,6 +99,24 @@ export const api = {
     }),
   deleteAlertRule: (id: string) =>
     requestJson<{ deleted: boolean }>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  listMaintenanceWindows: () => requestJson<StoredMaintenanceWindow[]>('/api/v1/maintenance'),
+  saveMaintenanceWindow: (payload: {
+    id: string;
+    name: string;
+    flow_id?: string | null;
+    starts_at: string;
+    ends_at: string;
+    reason?: string | null;
+    enabled: boolean;
+  }) =>
+    requestJson<{ ok: boolean; id: string }>('/api/v1/maintenance', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMaintenanceWindow: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/api/v1/maintenance/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
   getMetrics: (flowId: string, hours = 24) =>

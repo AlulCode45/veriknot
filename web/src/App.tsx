@@ -438,11 +438,22 @@ function StudioInner() {
                   { action: 'assert_text', selector: 'h1', contains: 'Example' },
                 ],
               }
+            : meta.type === 'tcp_act'
+            ? { host: '127.0.0.1', port: 5432, expect_banner: false, timeout_ms: 5000 }
+            : meta.type === 'dns_act'
+            ? { host: 'example.com', record_type: 'ANY', timeout_ms: 5000 }
+            : meta.type === 'tls_act'
+            ? { host: 'example.com', port: 443, min_days_remaining: 14, timeout_ms: 10000 }
             : meta.type === 'arrange'
             ? { vars: { base_url: 'https://api.example.com' } }
             : {},
         assertions:
-          meta.type === 'arrange' || meta.type === 'adapter_act' || meta.type === 'browser_act'
+          meta.type === 'arrange' ||
+          meta.type === 'adapter_act' ||
+          meta.type === 'browser_act' ||
+          meta.type === 'tcp_act' ||
+          meta.type === 'dns_act' ||
+          meta.type === 'tls_act'
             ? []
             : meta.type === 'cli_act'
             ? [{ type: 'exit_code', expect: 0 }]

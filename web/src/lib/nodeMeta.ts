@@ -1,8 +1,32 @@
-import { Braces, FlaskConical, Globe, Monitor, Radio, ShieldCheck, SlidersHorizontal, Terminal, type LucideIcon } from 'lucide-react';
+import {
+  Braces,
+  FlaskConical,
+  Globe,
+  Globe2,
+  Lock,
+  Monitor,
+  Plug,
+  Radio,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  type LucideIcon,
+} from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
 export interface NodeTypeMeta {
-  type: 'arrange' | 'http_act' | 'cli_act' | 'adapter_act' | 'graphql_act' | 'ws_act' | 'browser_act' | 'assert';
+  type:
+    | 'arrange'
+    | 'http_act'
+    | 'cli_act'
+    | 'adapter_act'
+    | 'graphql_act'
+    | 'ws_act'
+    | 'browser_act'
+    | 'tcp_act'
+    | 'dns_act'
+    | 'tls_act'
+    | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
@@ -76,6 +100,33 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     usesAccentTile: true,
   },
   {
+    type: 'tcp_act',
+    label: 'TCP Port',
+    shortDescription: 'Check TCP port reachability and optional banner response',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Plug,
+    usesAccentTile: true,
+  },
+  {
+    type: 'dns_act',
+    label: 'DNS Lookup',
+    shortDescription: 'Resolve A/AAAA DNS records and verify expected IP address',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Globe2,
+    usesAccentTile: true,
+  },
+  {
+    type: 'tls_act',
+    label: 'TLS Certificate',
+    shortDescription: 'Inspect TLS handshake and assert certificate days remaining',
+    group: 'Request',
+    defaultRole: 'act_assert',
+    Icon: Lock,
+    usesAccentTile: true,
+  },
+  {
     type: 'assert',
     label: 'Assert',
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
@@ -105,6 +156,12 @@ export function getNodeTypeLabel(nodeType: string, role?: AaaRole): string {
       return 'WebSocket';
     case 'browser_act':
       return 'Browser E2E';
+    case 'tcp_act':
+      return 'TCP Port';
+    case 'dns_act':
+      return 'DNS Lookup';
+    case 'tls_act':
+      return 'TLS Certificate';
     case 'assert':
       return 'Assert';
     default:

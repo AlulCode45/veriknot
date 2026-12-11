@@ -355,6 +355,46 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                     `${Array.isArray(spec.config?.steps) ? spec.config.steps.length : 0} steps`}
                 </span>
               </div>
+            ) : spec.type === 'tcp_act' || spec.type === 'tls_act' ? (
+              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
+                <span
+                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius-chip)',
+                  }}
+                >
+                  {spec.type === 'tcp_act' ? 'TCP' : 'TLS'}
+                </span>
+                <span
+                  className="truncate font-mono text-[11px] tabular-nums"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {String(spec.config?.host ?? '')
+                    ? `${String(spec.config?.host)}:${String(spec.config?.port ?? (spec.type === 'tls_act' ? 443 : 80))}`
+                    : 'No host configured'}
+                </span>
+              </div>
+            ) : spec.type === 'dns_act' ? (
+              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
+                <span
+                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
+                  style={{
+                    background: 'var(--surface-2)',
+                    color: 'var(--text-muted)',
+                    borderRadius: 'var(--radius-chip)',
+                  }}
+                >
+                  DNS
+                </span>
+                <span
+                  className="truncate font-mono text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {String(spec.config?.host ?? '') || 'No host configured'}
+                </span>
+              </div>
             ) : spec.type === 'arrange' ? (
               <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 {varsCount === 1 ? '1 variable' : `${varsCount} variables`}

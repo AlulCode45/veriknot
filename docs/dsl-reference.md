@@ -137,7 +137,36 @@ Menjalankan Headless Browser E2E test via Chrome DevTools Protocol (CDP) dengan 
 ```
 Aksi `steps` yang didukung: `goto`, `wait_for`, `click`, `fill`, `assert_text` (`contains` / `exact`), dan `eval`.
 
-### 2.8 `assert`
+### 2.8 `tcp_act`, `dns_act`, dan `tls_act`
+Monitor infrastruktur jaringan di `crates/veriknot-runners/src/net.rs` (mengikuti kebijakan `--block-private-networks` untuk `tcp_act` & `tls_act`):
+```yaml
+- id: db_port
+  type: tcp_act
+  config:
+    host: "db.example.com"
+    port: 5432
+    send: ""                 # Opsional
+    expect_banner: false     # Default: false
+    timeout_ms: 5000
+
+- id: api_dns
+  type: dns_act
+  config:
+    host: "api.example.com"
+    record_type: ANY         # ANY | A | AAAA
+    expect_ip: ""            # Opsional
+    timeout_ms: 5000
+
+- id: api_tls
+  type: tls_act
+  config:
+    host: "api.example.com"
+    port: 443
+    min_days_remaining: 14   # Gagal bila sisa masa berlaku sertifikat < 14 hari
+    timeout_ms: 10000
+```
+
+### 2.9 `assert`
 Mengevaluasi `assertions` terhadap output node upstream (`config.target_node`, atau node terakhir yang berjalan jika tidak diisi).
 
 ---

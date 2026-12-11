@@ -35,3 +35,6 @@ Server HTTP Axum dijalankan oleh `veriknot serve` (default `http://127.0.0.1:808
 | `GET` | `/api/v1/environments` | Daftar environment beserta `variables` dan `secret_keys` (nilai secret tidak pernah diekspos). |
 | `POST` | `/api/v1/environments` | Simpan/update environment (`name`, `variables`, `secrets_patch`, `is_default`). |
 | `DELETE` | `/api/v1/environments/{name}` | Hapus environment. |
+| `GET` | `/api/v1/maintenance` | Daftar seluruh maintenance window (alert silence). |
+| `POST` | `/api/v1/maintenance` | Simpan/update maintenance window (`id`, `name`, `flow_id` opsional, `starts_at`, `ends_at` RFC3339, `reason`, `enabled`). |
+| `DELETE` | `/api/v1/maintenance/{id}` | Hapus maintenance window. |

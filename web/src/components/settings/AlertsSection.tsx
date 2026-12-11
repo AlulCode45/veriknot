@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Plus, Trash2 } from 'lucide-react';
+import { Bell, PauseCircle, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
-import type { StoredAlertChannel, StoredAlertRule } from '../../types';
+import type { StoredAlertChannel, StoredAlertRule, StoredMaintenanceWindow } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 
 interface AlertsSectionProps {
@@ -12,6 +12,10 @@ interface AlertsSectionProps {
 export function AlertsSection({ flowId, onToast }: AlertsSectionProps) {
   const [channels, setChannels] = useState<StoredAlertChannel[]>([]);
   const [rules, setRules] = useState<StoredAlertRule[]>([]);
+  const [windows, setWindows] = useState<StoredMaintenanceWindow[]>([]);
+  const [mwName, setMwName] = useState('Scheduled deploy');
+  const [mwScope, setMwScope] = useState<'all' | 'current'>('all');
+  const [mwMinutes, setMwMinutes] = useState(60);
 
   const [chName, setChName] = useState('Ops channel');
   const [chType, setChType] = useState<'webhook' | 'discord' | 'telegram' | 'slack' | 'email'>('slack');
@@ -27,9 +31,14 @@ export function AlertsSection({ flowId, onToast }: AlertsSectionProps) {
 
   const load = useCallback(async () => {
     try {
-      const [chs, rls] = await Promise.all([api.listAlertChannels(), api.listAlertRules()]);
+      const [chs, rls, mws] = await Promise.all([
+        api.listAlertChannels(),
+        api.listAlertRules(),
+        api.listMaintenanceWindows(),
+      ]);
       setChannels(chs);
       setRules(rls);
+      setWindows(mws);
       if (!ruleChannelId && chs[0]) setRuleChannelId(chs[0].id);
     } catch (err) {
       onToast('error', `Failed to load alerts: ${String(err)}`);
@@ -391,6 +400,164 @@ export function AlertsSection({ flowId, onToast }: AlertsSectionProps) {
             >
               <Plus className="h-3.5 w-3.5" /> Bind rule
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* Maintenance Windows (Alert Silence) */}
+      <section
+        className="space-y-3 border p-4"
+        style={{
+          background: 'var(--surface-1)',
+          borderColor: 'var(--border)',
+          borderRadius: 'var(--radius-panel)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <PauseCircle className="h-4 w-4" style={{ color: 'var(--pending)' }} />
+          <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>
+            Maintenance windows (Silence alerts)
+          </h3>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={mwName}
+            onChange={(e) => setMwName(e.target.value)}
+            placeholder="Window label"
+            aria-label="Maintenance window label"
+            className="min-w-[160px] flex-1 border px-2.5 text-[12px]"
+            style={{
+              height: 'var(--control-h-sm)',
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border)',
+              color: 'var(--text)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          />
+          <div className="w-36">
+            <CustomSelect
+              compact
+              value={mwScope}
+              onChange={(val) => setMwScope(val as 'all' | 'current')}
+              ariaLabel="Maintenance scope"
+              options={[
+                { value: 'all', label: 'All flows' },
+                ...(flowId ? [{ value: 'current', label: 'Current flow' }] : []),
+              ]}
+            />
+          </div>
+          <div className="w-28">
+            <CustomSelect
+              compact
+              value={String(mwMinutes)}
+              onChange={(val) => setMwMinutes(Number(val) || 60)}
+              ariaLabel="Silence duration"
+              options={[
+                { value: '30', label: '30 min' },
+                { value: '60', label: '1 hour' },
+                { value: '120', label: '2 hours' },
+                { value: '480', label: '8 hours' },
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const now = Date.now();
+              const startsAt = new Date(now).toISOString();
+              const endsAt = new Date(now + mwMinutes * 60_000).toISOString();
+              try {
+                await api.saveMaintenanceWindow({
+                  id: `mw-${Date.now().toString(36)}`,
+                  name: mwName.trim() || 'Maintenance window',
+                  flow_id: mwScope === 'current' && flowId ? flowId : null,
+                  starts_at: startsAt,
+                  ends_at: endsAt,
+                  enabled: true,
+                });
+                onToast('success', 'Maintenance window activated');
+                await load();
+              } catch (err) {
+                onToast('error', String(err));
+              }
+            }}
+            className="inline-flex h-8 items-center gap-1 px-3 text-[12px] font-semibold"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-fg)',
+              borderRadius: 'var(--radius-control)',
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" /> Start silence
+          </button>
+        </div>
+
+        {windows.length === 0 ? (
+          <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+            No maintenance windows scheduled.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {windows.map((w) => {
+              const nowMs = Date.now();
+              const active =
+                w.enabled &&
+                new Date(w.starts_at).getTime() <= nowMs &&
+                new Date(w.ends_at).getTime() >= nowMs;
+              return (
+                <div
+                  key={w.id}
+                  className="flex items-center justify-between gap-2 border px-3 py-2 text-[12px]"
+                  style={{
+                    background: 'var(--surface-2)',
+                    borderColor: 'var(--border)',
+                    borderRadius: 'var(--radius-control)',
+                  }}
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="font-semibold" style={{ color: 'var(--text)' }}>
+                      {w.name}
+                    </span>
+                    <span
+                      className="px-1.5 py-0.5 font-mono text-[10px]"
+                      style={{
+                        background: 'var(--surface-1)',
+                        color: 'var(--text-muted)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      {w.flow_id ?? 'All flows'}
+                    </span>
+                    <span
+                      className="px-1.5 py-0.5 text-[10px] font-medium"
+                      style={{
+                        background: active ? 'var(--pending-soft)' : 'var(--surface-1)',
+                        color: active ? 'var(--pending-strong)' : 'var(--text-faint)',
+                        borderRadius: 'var(--radius-chip)',
+                      }}
+                    >
+                      {active ? 'Active' : 'Ended'}
+                    </span>
+                    <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      until {new Date(w.ends_at).toLocaleTimeString()}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.deleteMaintenanceWindow(w.id);
+                      await load();
+                    }}
+                    aria-label={`Delete maintenance window ${w.name}`}
+                    style={{ color: 'var(--fail)' }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

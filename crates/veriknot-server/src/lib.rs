@@ -107,6 +107,20 @@ struct SaveEnvironmentRequest {
     is_default: bool,
 }
 
+#[derive(Debug, Deserialize)]
+struct SaveMaintenanceWindowRequest {
+    id: String,
+    name: String,
+    #[serde(default)]
+    flow_id: Option<String>,
+    starts_at: String,
+    ends_at: String,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default = "default_true")]
+    enabled: bool,
+}
+
 fn default_threshold() -> i64 {
     1
 }
@@ -425,6 +439,69 @@ async fn delete_environment(
     Ok(Json(json!({ "deleted": deleted })))
 }
 
+async fn list_maintenance_windows(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let windows = state
+        .storage
+        .list_maintenance_windows()
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(windows).unwrap()))
+}
+
+async fn save_maintenance_window(
+    State(state): State<AppState>,
+    Json(req): Json<SaveMaintenanceWindowRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let starts_at = chrono::DateTime::parse_from_rfc3339(&req.starts_at)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid starts_at: {e}")))?
+        .with_timezone(&chrono::Utc);
+    let ends_at = chrono::DateTime::parse_from_rfc3339(&req.ends_at)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid ends_at: {e}")))?
+        .with_timezone(&chrono::Utc);
+    if ends_at <= starts_at {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "ends_at must be after starts_at".to_string(),
+        ));
+    }
+    let flow_id = req
+        .flow_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let reason = req
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    state
+        .storage
+        .upsert_maintenance_window(
+            &req.id,
+            &req.name,
+            flow_id,
+            starts_at,
+            ends_at,
+            reason,
+            req.enabled,
+        )
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(json!({ "ok": true, "id": req.id })))
+}
+
+async fn delete_maintenance_window(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = state
+        .storage
+        .delete_maintenance_window(&id)
+        .await
+        .map_err(internal_err)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
 async fn spa_handler(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {
@@ -508,6 +585,11 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
             get(list_environments).post(save_environment),
         )
         .route("/api/v1/environments/{name}", delete(delete_environment))
+        .route(
+            "/api/v1/maintenance",
+            get(list_maintenance_windows).post(save_maintenance_window),
+        )
+        .route("/api/v1/maintenance/{id}", delete(delete_maintenance_window))
         .fallback(spa_handler)
         .with_state(state);
 
@@ -741,6 +823,39 @@ edges: []
             .await
             .unwrap();
         assert_eq!(oa_imp["flow"]["nodes"].as_array().unwrap().len(), 2);
+
+        // Maintenance window CRUD
+        let mw_now = chrono::Utc::now();
+        let mw_save = client
+            .post(format!("{base}/api/v1/maintenance"))
+            .json(&json!({
+                "id": "mw-api-1",
+                "name": "Deploy Window",
+                "flow_id": "ping-flow",
+                "starts_at": (mw_now - chrono::Duration::minutes(5)).to_rfc3339(),
+                "ends_at": (mw_now + chrono::Duration::minutes(15)).to_rfc3339(),
+                "reason": "Release",
+                "enabled": true
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mw_save.status(), StatusCode::OK);
+        let mw_list: Value = client
+            .get(format!("{base}/api/v1/maintenance"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(mw_list.as_array().unwrap().len(), 1);
+        let mw_del = client
+            .delete(format!("{base}/api/v1/maintenance/mw-api-1"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mw_del.status(), StatusCode::OK);
     }
 
     #[tokio::test]

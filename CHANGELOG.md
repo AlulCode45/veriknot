@@ -5,6 +5,10 @@ Semua perubahan penting pada proyek **VeriKnot** dicatat di file ini.
 ## [Unreleased]
 
 ### Added
+- **Infrastructure Monitors & Maintenance Windows (Langkah 14):**
+  - `veriknot-runners`: `TcpActRunner` (`type: tcp_act`, koneksi & banner opsional), `DnsActRunner` (`type: dns_act`, resolusi `A`/`AAAA`/`ANY` & verifikasi IP), dan `TlsActRunner` (`type: tls_act`, TLS handshake + cek sisa masa berlaku sertifikat X.509 `min_days_remaining`), terintegrasi dengan `--block-private-networks`.
+  - `veriknot-storage`, `veriknot-scheduler`, `veriknot-server`: tabel `maintenance_windows`, endpoint `/api/v1/maintenance`, penekanan pengiriman alert (`delivery_status = "SUPPRESSED"`) saat maintenance aktif, dan flag `in_maintenance` pada `/api/v1/status`.
+  - `web/`: node **TCP Port**, **DNS Lookup**, dan **TLS Certificate** di Canvas/Inspector, panel **Maintenance windows (Silence alerts)** di Settings -> Alerts, serta badge `Maintenance` di `/status`.
 - **Security Hardening (Langkah 13):**
   - Admin token authentication (`--admin-token` / `VERIKNOT_ADMIN_TOKEN`): bearer header or `HttpOnly` `SameSite=Strict` session cookie via `POST /api/v1/auth/login`, constant-time comparison, login rate limit (5 failures/min), and `GET /api/v1/auth/status`. Health, public status, and the Studio assets stay public.
   - SSRF guard (`--block-private-networks`, `--allow-host`): blocks loopback, private, link-local (cloud metadata), and CGNAT targets for `http_act`, `graphql_act`, `ws_act`, and `browser_act` navigation; redirects are disabled while active.

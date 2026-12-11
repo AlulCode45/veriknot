@@ -64,3 +64,9 @@ State machine `evaluate_alert_transition()` mencegah *alert fatigue*:
   ```json
   { "smtp_host": "smtp.example.com", "smtp_port": 587, "from": "alerts@example.com", "to": "oncall@example.com", "use_tls": true }
   ```
+
+---
+
+## 4. Maintenance Windows (Alert Silence)
+
+Tabel `maintenance_windows` menyimpan jendela pemeliharaan global (`flow_id = NULL`) maupun per-flow (`flow_id = "<id>"`). Saat jendela aktif (`enabled = 1` dan `starts_at <= now <= ends_at`), `Scheduler::process_alerts` tetap memperbarui state rule namun **menahan pengiriman notifikasi** ke channel dan mencatat `alert_events` dengan `delivery_status = "SUPPRESSED"`. Halaman status publik (`/status`) juga menandai flow terkait dengan badge `Maintenance`.

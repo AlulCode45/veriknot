@@ -210,6 +210,7 @@ export interface FlowStatusEntry {
   cron_expr?: string | null;
   enabled: boolean;
   current_status: 'operational' | 'degraded' | 'outage' | 'unknown' | string;
+  in_maintenance?: boolean;
   uptime_pct: number | null;
   p95_ms: number | null;
   last_run_at?: string | null;
@@ -231,6 +232,17 @@ export interface ImportFlowResponse {
 export interface AuthStatus {
   auth_required: boolean;
   authenticated: boolean;
+}
+
+export interface StoredMaintenanceWindow {
+  id: string;
+  name: string;
+  flow_id?: string | null;
+  starts_at: string;
+  ends_at: string;
+  reason?: string | null;
+  enabled: boolean;
+  created_at: string;
 }
 
 export interface StoredAlertRule {
