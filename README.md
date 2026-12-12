@@ -132,7 +132,7 @@ edges:
 |---|---|---|
 | **Core Engine & CLI** | Rust (`tokio`, `clap`, `regex`, `rhai`) | DAG validation, interpolation, assertion evaluators, CLI runner |
 | **HTTP & Process Runners** | `reqwest`, `tokio::process` | REST/HTTP probing & CLI command testing |
-| **Storage & Vault** | `sqlx` (SQLite WAL / PostgreSQL), AES-256-GCM | Flow versions, redacted evidence, encrypted secrets |
+| **Storage & Vault** | `sqlx` (SQLite WAL), AES-256-GCM | Flow versions, redacted evidence, encrypted secrets |
 | **Web Server & UI** | `axum`, `rust-embed`, React, TypeScript, `@xyflow/react`, Tailwind | Single-binary REST/SSE server & interactive visual flow studio |
 
 ---
