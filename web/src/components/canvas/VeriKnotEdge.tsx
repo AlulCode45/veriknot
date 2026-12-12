@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -33,6 +33,7 @@ export function VeriKnotEdge({
   data,
 }: EdgeProps<VeriKnotFlowEdge>) {
   const [hovered, setHovered] = useState(false);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const port = data?.source_port ?? 'pass';
   const isRunning = Boolean(data?.isRunning);
   const readOnly = Boolean(data?.readOnly);
@@ -46,34 +47,53 @@ export function VeriKnotEdge({
     targetPosition,
   });
 
-  const stroke = selected ? 'var(--accent)' : getPortColor(port);
+  const stroke = getPortColor(port);
   const showPermanentLabel = port === 'fail' || port === 'always';
+
+  useEffect(
+    () => () => {
+      if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    },
+    []
+  );
+
+  const showHover = () => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    setHovered(true);
+  };
+
+  const hideHover = () => {
+    hoverTimeout.current = setTimeout(() => setHovered(false), 80);
+  };
 
   return (
     <>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        interactionWidth={0}
+        className={isRunning ? 'vk-edge-running' : undefined}
+        style={{
+          stroke,
+          strokeWidth: 1.5,
+        }}
+      />
       {/* Wider invisible hit path for effortless hover/click */}
       <path
         d={edgePath}
         fill="none"
         stroke="transparent"
         strokeWidth={18}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-      />
-      <BaseEdge
-        id={id}
-        path={edgePath}
-        className={isRunning ? 'vk-edge-running' : undefined}
-        style={{
-          stroke,
-          strokeWidth: selected ? 2.5 : 1.75,
-        }}
+        pointerEvents="stroke"
+        aria-hidden="true"
+        onMouseEnter={showHover}
+        onMouseLeave={hideHover}
       />
 
       <EdgeLabelRenderer>
         <div
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
+          onMouseEnter={showHover}
+          onMouseLeave={hideHover}
           className="nodrag nopan pointer-events-auto absolute flex items-center gap-1"
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
@@ -81,12 +101,12 @@ export function VeriKnotEdge({
         >
           {(showPermanentLabel || hovered) && (
             <span
-              className="border px-1.5 py-0.5 text-[11px] font-medium leading-none"
+              className="border px-2 py-1 text-[11px] font-medium leading-none"
               style={{
-                background: 'var(--bg-canvas)',
-                borderColor: 'var(--border)',
+                background: 'var(--surface-1)',
+                borderColor: selected ? 'var(--accent)' : 'var(--border)',
                 color: getPortColor(port),
-                borderRadius: 'var(--radius-chip)',
+                borderRadius: 'var(--radius-pill)',
               }}
             >
               {port}

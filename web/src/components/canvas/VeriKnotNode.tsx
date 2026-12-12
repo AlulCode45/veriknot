@@ -3,6 +3,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   Check,
   Copy,
+  Infinity,
   Loader2,
   Maximize2,
   Minus,
@@ -33,6 +34,15 @@ export interface VeriKnotNodeData extends Record<string, unknown> {
 
 export type VeriKnotFlowNode = Node<VeriKnotNodeData, 'veriknot'>;
 
+const HTTP_METHOD_TONES: Record<string, { color: string; background: string }> = {
+  GET: { color: 'var(--method-get)', background: 'var(--method-get-soft)' },
+  POST: { color: 'var(--method-post)', background: 'var(--method-post-soft)' },
+  PUT: { color: 'var(--method-put)', background: 'var(--method-put-soft)' },
+  PATCH: { color: 'var(--method-patch)', background: 'var(--method-patch-soft)' },
+  DELETE: { color: 'var(--method-delete)', background: 'var(--method-delete-soft)' },
+  HEAD: { color: 'var(--method-head)', background: 'var(--method-head-soft)' },
+};
+
 export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const [hovered, setHovered] = useState(false);
   const {
@@ -51,6 +61,8 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
   const meta = getNodeMeta(spec);
   const Icon = meta.Icon;
+  const typeColor = `var(--node-${meta.group.toLowerCase()})`;
+  const typeColorSoft = `var(--node-${meta.group.toLowerCase()}-soft)`;
   const disabled = Boolean(spec.config?.disabled);
   const status = runResult?.status;
 
@@ -63,6 +75,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const showFooter = assertionsCount > 0 || (runResult !== undefined && totalRunAssertions > 0) || runResult !== undefined;
 
   const method = String(spec.config?.method ?? 'GET');
+  const methodTone = HTTP_METHOD_TONES[method.toUpperCase()] ?? HTTP_METHOD_TONES.GET;
   const url = String(spec.config?.url ?? '');
   const varsCount =
     spec.config?.vars && typeof spec.config.vars === 'object'
@@ -70,7 +83,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       : 0;
 
   const borderColor = selected
-    ? 'var(--accent)'
+    ? 'var(--border-strong)'
     : isRunning
     ? 'var(--accent)'
     : status === 'PASSED'
@@ -80,7 +93,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     : 'var(--border)';
 
   const ringShadow = selected
-    ? '0 0 0 2px var(--accent-soft)'
+    ? 'var(--shadow-selected-node)'
     : status === 'PASSED'
     ? '0 0 0 2px var(--pass-soft)'
     : status === 'FAILED' || status === 'ERROR'
@@ -104,7 +117,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       {/* Floating Hover / Select Toolbar */}
       {!readOnly && (hovered || selected) && (
         <div
-          className="nodrag nopan absolute -top-9 right-0 flex items-center gap-0.5 border px-1 py-0.5"
+          className="nodrag nopan absolute -top-9 right-0 flex items-center gap-1 border px-1 py-1"
           style={{
             zIndex: 'var(--z-toolbar)',
             background: 'var(--surface-1)',
@@ -123,7 +136,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               }}
               aria-label={`Run step ${spec.id}`}
               title="Run this step"
-              className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80 disabled:opacity-50"
+              className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80 disabled:opacity-50"
               style={{ color: 'var(--accent)' }}
             >
               {isRunning ? (
@@ -141,7 +154,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             }}
             aria-label={disabled ? `Enable ${spec.id}` : `Disable ${spec.id}`}
             title={disabled ? 'Enable step' : 'Disable step'}
-            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
             style={{ color: disabled ? 'var(--pending)' : 'var(--text-muted)' }}
           >
             <Power className="h-3.5 w-3.5" />
@@ -154,7 +167,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             }}
             aria-label={`Duplicate ${spec.id}`}
             title="Duplicate (Ctrl/Cmd+D)"
-            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
             style={{ color: 'var(--text-muted)' }}
           >
             <Copy className="h-3.5 w-3.5" />
@@ -167,7 +180,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             }}
             aria-label={`Expand ${spec.id}`}
             title="Open detailed view"
-            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
+            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
             style={{ color: 'var(--text-muted)' }}
           >
             <Maximize2 className="h-3.5 w-3.5" />
@@ -180,8 +193,8 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             }}
             aria-label={`Delete ${spec.id}`}
             title="Delete (Del)"
-            className="inline-flex h-6 w-6 items-center justify-center transition-colors hover:opacity-80"
-            style={{ color: 'var(--fail)' }}
+            className="vk-node-toolbar-delete ml-1 inline-flex h-7 w-7 items-center justify-center border-l pl-1 transition-colors"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -199,6 +212,12 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           boxShadow: ringShadow,
         }}
       >
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-0 left-0 w-[3px] rounded-l"
+          style={{ background: typeColor }}
+        />
+
         {/* Top-Right Status Badge (hidden when idle) */}
         {(isRunning || status) && (
           <div
@@ -214,7 +233,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                 : status === 'FAILED' || status === 'ERROR'
                 ? 'var(--fail)'
                 : 'var(--text-faint)',
-              color: '#FFFFFF',
+              color: 'var(--port-icon)',
             }}
           >
             {isRunning ? (
@@ -229,17 +248,17 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           </div>
         )}
 
-        {/* Top Row: 36px Icon Tile + Title & Subtitle */}
+        {/* Top Row: 32px Icon Tile + Title & Subtitle */}
         <div className="flex items-start gap-2.5">
           <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center"
+            className="flex h-8 w-8 shrink-0 items-center justify-center"
             style={{
-              background: meta.usesAccentTile ? 'var(--accent-soft)' : 'var(--surface-2)',
-              color: meta.usesAccentTile ? 'var(--accent)' : 'var(--text-muted)',
-              borderRadius: 8,
+              background: typeColorSoft,
+              color: typeColor,
+              borderRadius: 'var(--radius-control)',
             }}
           >
-            <Icon className="h-5 w-5" />
+            <Icon className="h-[18px] w-[18px]" />
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
@@ -256,15 +275,15 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                 <span
                   className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
                   style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
+                    background: methodTone.background,
+                    color: methodTone.color,
                     borderRadius: 'var(--radius-chip)',
                   }}
                 >
                   {method}
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={url}
                 >
@@ -284,7 +303,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   CLI
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={String(spec.config?.command ?? '')}
                 >
@@ -306,7 +325,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                     .toUpperCase()}
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={String(spec.config?.command || spec.config?.cwd || '')}
                 >
@@ -328,7 +347,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   GQL
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={String(spec.config?.url ?? '')}
                 >
@@ -350,7 +369,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   WS
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={String(spec.config?.url ?? '')}
                 >
@@ -370,7 +389,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   E2E
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                   title={String(spec.config?.url ?? '')}
                 >
@@ -379,11 +398,11 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                 </span>
               </div>
             ) : spec.type === 'delay' ? (
-              <p className="mt-1 truncate font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              <p className="mt-1 truncate font-mono text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                 Wait {String(spec.config?.duration_ms ?? 1000)} ms
               </p>
             ) : spec.type === 'subflow' ? (
-              <p className="mt-1 truncate font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <p className="mt-1 truncate font-mono text-[12px]" style={{ color: 'var(--text-muted)' }}>
                 {spec.config?.flow_id ? `Flow: ${String(spec.config.flow_id)}` : 'No subflow selected'}
               </p>
             ) : spec.type === 'tcp_act' || spec.type === 'tls_act' ? (
@@ -399,7 +418,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   {spec.type === 'tcp_act' ? 'TCP' : 'TLS'}
                 </span>
                 <span
-                  className="truncate font-mono text-[11px] tabular-nums"
+                  className="truncate font-mono text-[12px] tabular-nums"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {String(spec.config?.host ?? '')
@@ -420,7 +439,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   DNS
                 </span>
                 <span
-                  className="truncate font-mono text-[11px]"
+                  className="truncate font-mono text-[12px]"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {String(spec.config?.host ?? '') || 'No host configured'}
@@ -443,7 +462,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5">
             {runResult && totalRunAssertions > 0 ? (
               <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-medium tabular-nums"
                 style={{
                   background:
                     passedAssertions === totalRunAssertions ? 'var(--pass-soft)' : 'var(--fail-soft)',
@@ -459,7 +478,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               </span>
             ) : assertionsCount > 0 ? (
               <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-medium tabular-nums"
                 style={{
                   background: 'var(--surface-2)',
                   color: 'var(--text-muted)',
@@ -475,7 +494,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
             {runResult && (
               <span
-                className="font-mono text-[11px] tabular-nums"
+                className="font-mono text-[12px] tabular-nums"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {runResult.duration_ms} ms
@@ -491,6 +510,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         position={Position.Left}
         className="vk-handle"
         aria-label={`Input for ${spec.name || spec.id}`}
+        title={`Input for ${spec.name || spec.id}`}
         style={{
           top: INPUT_PORT_TOP_PX,
           left: -14,
@@ -507,11 +527,11 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         <span
           className="vk-handle-dot"
           style={{
-            width: 14,
-            height: 14,
+            width: 12,
+            height: 12,
             borderRadius: '9999px',
             background: 'var(--surface-2)',
-            border: '2px solid var(--surface-1)',
+            border: '1.5px solid var(--surface-1)',
             boxShadow: '0 0 0 1.5px var(--border-strong)',
             pointerEvents: 'none',
           }}
@@ -521,7 +541,8 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       {/* Output Handles (Right, fixed shared offsets: 24, 52, 80) */}
       {OUTPUT_PORTS.map((port) => {
         const isConnected = connectedPorts.includes(port.id);
-        const showLabel = isConnected || hovered || selected;
+        const PortIcon =
+          port.id === 'pass' ? Check : port.id === 'fail' ? X : Infinity;
 
         return (
           <div key={port.id}>
@@ -531,6 +552,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               position={Position.Right}
               className="vk-handle"
               aria-label={`${port.label} output port for ${spec.name || spec.id}`}
+              title={`${port.label} output port for ${spec.name || spec.id}`}
               style={{
                 top: port.topPx,
                 right: -14,
@@ -547,53 +569,46 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               <span
                 className="vk-handle-dot"
                 style={{
-                  width: 14,
-                  height: 14,
+                  width: 12,
+                  height: 12,
                   borderRadius: '9999px',
-                  background: isConnected ? port.colorVar : 'var(--surface-1)',
-                  border: isConnected
-                    ? '2px solid var(--surface-1)'
-                    : `2.5px solid ${port.colorVar}`,
-                  boxShadow: isConnected ? `0 0 0 1.5px ${port.colorVar}` : 'none',
+                  background: port.colorVar,
+                  border: '1.5px solid var(--surface-1)',
+                  boxShadow: `0 0 0 1px ${port.colorVar}`,
+                  color: 'var(--port-icon)',
                   pointerEvents: 'none',
                 }}
-              />
+              >
+                <PortIcon className="h-2 w-2" strokeWidth={2.5} />
+              </span>
             </Handle>
 
-            {showLabel && (
+            {!readOnly && !isConnected && hovered && (
               <div
-                className="pointer-events-none absolute flex items-center gap-1"
+                className="pointer-events-none absolute"
                 style={{
                   top: port.topPx,
                   left: 'calc(100% + 18px)',
                   transform: 'translateY(-50%)',
                 }}
               >
-                {!readOnly && !isConnected && hovered && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onAddFromPort?.(spec.id, port.id);
-                    }}
-                    aria-label={`Add step connected to ${port.label} port`}
-                    title={`Add step on ${port.label}`}
-                    className="nodrag nopan pointer-events-auto inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors"
-                    style={{
-                      background: 'var(--surface-1)',
-                      borderColor: port.colorVar,
-                      color: port.colorVar,
-                    }}
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                  </button>
-                )}
-                <span
-                  className="select-none text-[11px] font-medium leading-none"
-                  style={{ color: port.colorVar }}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddFromPort?.(spec.id, port.id);
+                  }}
+                  aria-label={`Add step connected to ${port.label} port`}
+                  title={`Add step on ${port.label}`}
+                  className="nodrag nopan pointer-events-auto inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors"
+                  style={{
+                    background: 'var(--surface-1)',
+                    borderColor: port.colorVar,
+                    color: port.colorVar,
+                  }}
                 >
-                  {port.label}
-                </span>
+                  <Plus className="h-2.5 w-2.5" />
+                </button>
               </div>
             )}
           </div>

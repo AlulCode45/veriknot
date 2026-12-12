@@ -335,6 +335,9 @@ textarea.vk-mono {
   cursor: crosshair !important;
 }
 .vk-handle-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition: transform 120ms ease-out;
 }
 .vk-handle:hover .vk-handle-dot {
@@ -409,8 +412,13 @@ textarea.vk-mono {
 }
 
 .vk-edge-running {
-  stroke-dasharray: 6 6;
-  animation: vk-dash-flow 0.7s linear infinite;
+  stroke-dasharray: 4 6;
+  animation: vk-dash-flow 1.2s linear infinite;
+}
+
+.vk-node-toolbar-delete:hover {
+  background: var(--fail-soft);
+  color: var(--fail) !important;
 }
 
 @keyframes vk-spin {

@@ -19,10 +19,10 @@ export const OUTPUT_PORTS: PortDef[] = [
 export function getPortColor(port: string): string {
   switch (port) {
     case 'fail':
-      return 'var(--fail)';
+      return 'var(--fail-strong)';
     case 'always':
-      return 'var(--text-faint)';
+      return 'var(--port-always)';
     default:
-      return 'var(--pass)';
+      return 'var(--pass-strong)';
   }
 }

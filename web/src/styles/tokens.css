@@ -5,6 +5,7 @@
   /* Surfaces */
   --bg-canvas: #f5f7fa;
   --grid-line: #f0f2f6;
+  --grid-dot: #eef1f5;
   --surface-1: #ffffff;
   --surface-2: #f3f5f8;
   --surface-hover: #e9edf2;
@@ -41,6 +42,32 @@
   --recovery-strong: #126a73;
   --recovery-soft: #e7f2f3;
 
+  /* Flow node categories */
+  --node-arrange: #7654b2;
+  --node-arrange-soft: rgba(118, 84, 178, 0.1);
+  --node-request: #315fbd;
+  --node-request-soft: rgba(49, 95, 189, 0.1);
+  --node-assert: #16828d;
+  --node-assert-soft: rgba(22, 130, 141, 0.1);
+
+  /* Output port and method colors */
+  --port-always: #657080;
+  --port-icon: #ffffff;
+  --method-get: #1d6e40;
+  --method-get-soft: #eaf5ee;
+  --method-post: #83550b;
+  --method-post-soft: #f8f1e4;
+  --method-put: #315fbd;
+  --method-put-soft: #eaf0fb;
+  --method-patch: #6b4eb0;
+  --method-patch-soft: #f0ecf8;
+  --method-delete: #a93639;
+  --method-delete-soft: #faeded;
+  --method-head: #657080;
+  --method-head-soft: #f3f5f8;
+
+  --minimap-mask: rgba(246, 247, 249, 0.7);
+
   /* Diff highlights */
   --diff-del-bg: rgba(214, 57, 59, 0.09);
   --diff-del-char: rgba(214, 57, 59, 0.24);
@@ -51,6 +78,7 @@
   --shadow-node: 0 1px 2px rgba(27, 31, 39, 0.04);
   --shadow-node-hover: 0 2px 5px rgba(27, 31, 39, 0.08);
   --shadow-float: 0 6px 16px rgba(27, 31, 39, 0.12), 0 1px 2px rgba(27, 31, 39, 0.06);
+  --shadow-selected-node: 0 0 0 2px var(--accent), var(--shadow-node-hover);
   --backdrop: rgba(27, 31, 39, 0.36);
 }
 
@@ -60,6 +88,7 @@
   /* Surfaces */
   --bg-canvas: #11161c;
   --grid-line: #151a21;
+  --grid-dot: #1b2028;
   --surface-1: #171d24;
   --surface-2: #1e262f;
   --surface-hover: #252e38;
@@ -96,6 +125,32 @@
   --recovery-strong: #73c8ce;
   --recovery-soft: rgba(84, 180, 188, 0.14);
 
+  /* Flow node categories */
+  --node-arrange: #b39be6;
+  --node-arrange-soft: rgba(179, 155, 230, 0.14);
+  --node-request: #77a0e8;
+  --node-request-soft: rgba(119, 160, 232, 0.14);
+  --node-assert: #54b4bc;
+  --node-assert-soft: rgba(84, 180, 188, 0.14);
+
+  /* Output port and method colors */
+  --port-always: #a2adba;
+  --port-icon: #11161c;
+  --method-get: #6dc18d;
+  --method-get-soft: rgba(80, 173, 116, 0.14);
+  --method-post: #e1b46c;
+  --method-post-soft: rgba(209, 155, 69, 0.14);
+  --method-put: #91b3ef;
+  --method-put-soft: rgba(119, 160, 232, 0.14);
+  --method-patch: #b39be6;
+  --method-patch-soft: rgba(179, 155, 230, 0.14);
+  --method-delete: #f08a89;
+  --method-delete-soft: rgba(225, 108, 108, 0.14);
+  --method-head: #a2adba;
+  --method-head-soft: rgba(162, 173, 186, 0.12);
+
+  --minimap-mask: rgba(20, 22, 26, 0.7);
+
   /* Diff highlights */
   --diff-del-bg: rgba(240, 96, 95, 0.14);
   --diff-del-char: rgba(240, 96, 95, 0.32);
@@ -106,6 +161,7 @@
   --shadow-node: 0 1px 2px rgba(0, 0, 0, 0.22);
   --shadow-node-hover: 0 2px 6px rgba(0, 0, 0, 0.3);
   --shadow-float: 0 8px 22px rgba(0, 0, 0, 0.34), 0 2px 4px rgba(0, 0, 0, 0.22);
+  --shadow-selected-node: 0 0 0 2px var(--accent), var(--shadow-node-hover);
   --backdrop: rgba(0, 0, 0, 0.58);
 }
 
@@ -124,6 +180,7 @@
 
   /* Radii */
   --radius-chip: 3px;
+  --radius-pill: 9999px;
   --radius-control: 4px;
   --radius-node: 6px;
   --radius-panel: 6px;

@@ -46,6 +46,7 @@ import { Header, type MainTab, type SaveState } from './components/shell/Header'
 import { ToastStack, type ToastItem } from './components/ui/Toast';
 import { dumpFlowYaml, flowSpecToGraph, graphToFlowSpec, parseFlowYaml } from './flowSync';
 import { autoLayoutSpec, GRID_SNAP, wouldCreateCycle } from './lib/layout';
+import { getNodeMeta } from './lib/nodeMeta';
 import type { NodeTypeMeta } from './lib/nodeMeta';
 import {
   VariableSuggestionsContext,
@@ -105,7 +106,15 @@ function StudioInner() {
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
   const [canvasLocked, setCanvasLocked] = useState(false);
-  const [showMinimap, setShowMinimap] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
+
+  useEffect(() => {
+    if (activeTab !== 'editor') return;
+    const frame = window.requestAnimationFrame(() => {
+      rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, rightCollapsed, rf]);
 
   const [flows, setFlows] = useState<StoredFlow[]>([]);
   const [loadingFlows, setLoadingFlows] = useState(true);
@@ -1246,24 +1255,32 @@ function StudioInner() {
                   snapToGrid
                   snapGrid={[GRID_SNAP, GRID_SNAP]}
                   fitView
+                  defaultViewport={{ x: 0, y: 0, zoom: 0.9 }}
                   fitViewOptions={{ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 }}
                   minZoom={0.25}
                   maxZoom={1.1}
                   colorMode={theme}
                 >
                   <Background
-                    variant={BackgroundVariant.Lines}
-                    color="var(--grid-line)"
-                    gap={GRID_SNAP * 4}
-                    size={0.8}
+                    variant={BackgroundVariant.Dots}
+                    color="var(--grid-dot)"
+                    gap={GRID_SNAP * 2}
+                    size={1}
                   />
                   {showMinimap && (
                     <MiniMap
-                      style={{ width: 160, height: 100 }}
-                      nodeColor="var(--border-strong)"
-                      maskColor={
-                        theme === 'dark' ? 'rgba(20, 22, 26, 0.7)' : 'rgba(246, 247, 249, 0.7)'
-                      }
+                      position="bottom-right"
+                      style={{ width: 132, height: 84 }}
+                      nodeColor={(node) => {
+                        const group = getNodeMeta((node as VeriKnotFlowNode).data.spec).group;
+                        return group === 'Arrange'
+                          ? 'var(--node-arrange)'
+                          : group === 'Assert'
+                          ? 'var(--node-assert)'
+                          : 'var(--node-request)';
+                      }}
+                      nodeStrokeColor="var(--surface-1)"
+                      maskColor="var(--minimap-mask)"
                     />
                   )}
                 </ReactFlow>
