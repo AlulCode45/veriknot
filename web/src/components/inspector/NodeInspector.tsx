@@ -367,7 +367,7 @@ export function NodeInspector({
       </div>
 
       {/* Body */}
-      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
+      <div className="vk-inspector-body flex-1 space-y-5 overflow-y-auto p-4">
         {tab === 'arrange' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -495,121 +495,132 @@ export function NodeInspector({
               )}
             </div>
 
-            {/* Headers Key/Value Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  Headers
+            <details className="vk-inspector-section" open={headerEntries.length > 0}>
+              <summary>
+                <span>Headers</span>
+                <span className="vk-inspector-section-meta">
+                  {headerEntries.length === 0 ? 'Optional' : `${headerEntries.length} configured`}
                 </span>
-                <button
-                  type="button"
-                  onClick={addHeader}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" /> Add header
-                </button>
+              </summary>
+              <div className="vk-inspector-section-content">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={addHeader}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium"
+                    style={{
+                      background: 'var(--surface-2)',
+                      color: 'var(--text)',
+                      borderRadius: 'var(--radius-chip)',
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add header
+                  </button>
+                </div>
+                {headerEntries.length === 0 ? (
+                  <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                    Add custom request headers when needed.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {headerEntries.map(([k, v]) => (
+                      <div key={k} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_32px] items-center gap-2">
+                        <input
+                          type="text"
+                          value={k}
+                          onChange={(e) => updateHeader(k, e.target.value, v)}
+                          placeholder="Header name"
+                          aria-label="Header name"
+                          className="min-w-0 border px-2 font-mono text-[12px]"
+                          style={{
+                            height: 'var(--control-h)',
+                            background: 'var(--surface-2)',
+                            borderColor: 'var(--border)',
+                            color: 'var(--text)',
+                            borderRadius: 'var(--radius-control)',
+                          }}
+                        />
+                        <input
+                          type="text"
+                          value={v}
+                          onChange={(e) => updateHeader(k, k, e.target.value)}
+                          placeholder="Value"
+                          aria-label={`Header value for ${k}`}
+                          className="min-w-0 border px-2 font-mono text-[12px]"
+                          style={{
+                            height: 'var(--control-h)',
+                            background: 'var(--surface-2)',
+                            borderColor: 'var(--border)',
+                            color: 'var(--text)',
+                            borderRadius: 'var(--radius-control)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeHeader(k)}
+                          aria-label={`Delete header ${k}`}
+                          className="inline-flex h-8 w-8 items-center justify-center"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              {headerEntries.length === 0 ? (
-                <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
-                  No custom headers.
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {headerEntries.map(([k, v]) => (
-                    <div key={k} className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={k}
-                        onChange={(e) => updateHeader(k, e.target.value, v)}
-                        placeholder="Header"
-                        aria-label="Header name"
-                        className="w-2/5 border px-2 font-mono text-[12px]"
-                        style={{
-                          height: 'var(--control-h-sm)',
-                          background: 'var(--surface-2)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--text)',
-                          borderRadius: 'var(--radius-control)',
-                        }}
-                      />
-                      <input
-                        type="text"
-                        value={v}
-                        onChange={(e) => updateHeader(k, k, e.target.value)}
-                        placeholder="Value"
-                        aria-label={`Header value for ${k}`}
-                        className="flex-1 border px-2 font-mono text-[12px]"
-                        style={{
-                          height: 'var(--control-h-sm)',
-                          background: 'var(--surface-2)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--text)',
-                          borderRadius: 'var(--radius-control)',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeHeader(k)}
-                        aria-label={`Delete header ${k}`}
-                        className="inline-flex h-8 w-8 items-center justify-center"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            </details>
 
-            {/* Body Editor */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  Body
+            <details className="vk-inspector-section" open={bodyDraft.length > 0}>
+              <summary>
+                <span>Request body</span>
+                <span className="vk-inspector-section-meta">
+                  {bodyDraft.length > 0 ? (bodyMode === 'json' ? 'JSON' : 'Text') : 'Optional'}
                 </span>
-                <div
-                  className="inline-flex p-0.5 text-[11px]"
-                  style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-chip)' }}
-                >
-                  {(['json', 'text'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setBodyMode(m)}
-                      className="px-2 py-0.5 font-medium"
-                      style={{
-                        background: bodyMode === m ? 'var(--surface-1)' : 'transparent',
-                        color: bodyMode === m ? 'var(--text)' : 'var(--text-muted)',
-                        borderRadius: 'var(--radius-chip)',
-                      }}
-                    >
-                      {m === 'json' ? 'JSON' : 'Text'}
-                    </button>
-                  ))}
+              </summary>
+              <div className="vk-inspector-section-content">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Payload sent with this request
+                  </span>
+                  <div
+                    className="inline-flex p-0.5 text-[11px]"
+                    style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-chip)' }}
+                  >
+                    {(['json', 'text'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setBodyMode(m)}
+                        className="px-2 py-0.5 font-medium"
+                        style={{
+                          background: bodyMode === m ? 'var(--surface-1)' : 'transparent',
+                          color: bodyMode === m ? 'var(--text)' : 'var(--text-muted)',
+                          borderRadius: 'var(--radius-chip)',
+                        }}
+                      >
+                        {m === 'json' ? 'JSON' : 'Text'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                <TemplateInput
+                  multiline
+                  rows={5}
+                  value={bodyDraft}
+                  onChange={handleBodyChange}
+                  flowVars={flowVars}
+                  placeholder={bodyMode === 'json' ? '{"email": "{{env.TEST_EMAIL}}"}' : 'Raw body...'}
+                  ariaLabel="Request body"
+                  invalid={Boolean(jsonError)}
+                />
+                {jsonError && (
+                  <div className="text-[11px]" style={{ color: 'var(--fail-strong)' }}>
+                    Invalid JSON: {jsonError}
+                  </div>
+                )}
               </div>
-              <TemplateInput
-                multiline
-                rows={4}
-                value={bodyDraft}
-                onChange={handleBodyChange}
-                flowVars={flowVars}
-                placeholder={bodyMode === 'json' ? '{"email": "{{env.TEST_EMAIL}}"}' : 'Raw body...'}
-                ariaLabel="Request body"
-                invalid={Boolean(jsonError)}
-              />
-              {jsonError && (
-                <div className="text-[11px]" style={{ color: 'var(--fail-strong)' }}>
-                  Invalid JSON: {jsonError}
-                </div>
-              )}
-            </div>
+            </details>
           </>
         )}
 

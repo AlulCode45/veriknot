@@ -4,7 +4,7 @@
 
   /* Surfaces */
   --bg-canvas: #f4f6fa;
-  --grid-dot: #d8dde8;
+  --grid-line: #e9edf4;
   --surface-1: #ffffff;
   --surface-2: #f1f3f6;
   --surface-hover: #eaedf2;
@@ -59,7 +59,7 @@
 
   /* Surfaces */
   --bg-canvas: #0d1117;
-  --grid-dot: #252b35;
+  --grid-line: #1a202a;
   --surface-1: #151a21;
   --surface-2: #1c232d;
   --surface-hover: #252d38;

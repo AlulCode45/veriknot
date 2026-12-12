@@ -94,7 +94,7 @@ function StudioInner() {
   const [activeTab, setActiveTab] = useState<MainTab>('editor');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
-  const [rightWidth, setRightWidth] = useState(356);
+  const [rightWidth, setRightWidth] = useState(420);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [yamlModalOpen, setYamlModalOpen] = useState(false);
@@ -982,7 +982,7 @@ function StudioInner() {
     const startX = e.clientX;
     const startW = rightWidth;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.min(440, Math.max(300, startW + (startX - ev.clientX)));
+      const next = Math.min(560, Math.max(340, startW + (startX - ev.clientX)));
       setRightWidth(next);
     };
     const onUp = () => {
@@ -1252,10 +1252,10 @@ function StudioInner() {
                   colorMode={theme}
                 >
                   <Background
-                    variant={BackgroundVariant.Dots}
-                    color="var(--grid-dot)"
-                    gap={GRID_SNAP}
-                    size={1.2}
+                    variant={BackgroundVariant.Lines}
+                    color="var(--grid-line)"
+                    gap={GRID_SNAP * 4}
+                    size={0.8}
                   />
                   {showMinimap && (
                     <MiniMap

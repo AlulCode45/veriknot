@@ -116,6 +116,83 @@ textarea::placeholder {
   border-right: 0;
 }
 
+.vk-inspector-body > div > label,
+.vk-inspector-body > div > div > label {
+  display: block;
+}
+
+.vk-inspector-body input:not([type='checkbox']),
+.vk-inspector-body textarea,
+.vk-inspector-body select {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.vk-inspector-body input:not([type='checkbox']):focus,
+.vk-inspector-body textarea:focus,
+.vk-inspector-body select:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.vk-inspector-section {
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.vk-inspector-section > summary {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.vk-inspector-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.vk-inspector-section > summary::after {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-right: 1.5px solid var(--text-faint);
+  border-bottom: 1.5px solid var(--text-faint);
+  content: '';
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform var(--dur-fast) ease;
+}
+
+.vk-inspector-section[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.vk-inspector-section[open] > summary::after {
+  transform: rotate(225deg) translate(-1px, -1px);
+}
+
+.vk-inspector-section-meta {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.vk-inspector-section-content {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
 .font-mono,
 code,
 pre,
