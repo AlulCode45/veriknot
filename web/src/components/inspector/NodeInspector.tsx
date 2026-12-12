@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Maximize2, Plus, Trash2, X } from 'lucide-react';
+import { AlertCircle, Maximize2, Plus, Trash2, X } from 'lucide-react';
 import { ASSERTION_META, getNodeMeta, getNodeTypeLabel } from '../../lib/nodeMeta';
 import type { AaaRole, AssertionRule, NodeExecutionResult, NodeSpec } from '../../types';
-import { StatusGlyph, StepGlyph } from '../ui/VeriKnotGlyphs';
 import { CustomSelect } from '../ui/CustomSelect';
 import { AssertionCard } from './AssertionCard';
 import { interpolatePreview, TemplateInput } from './TemplateInput';
@@ -61,6 +60,7 @@ export function NodeInspector({
   onClose,
 }: NodeInspectorProps) {
   const meta = getNodeMeta(node);
+  const Icon = meta.Icon;
 
   const [tab, setTab] = useState<'arrange' | 'request' | 'assert' | 'settings'>(
     node.type === 'arrange' ? 'arrange' : node.type === 'assert' ? 'assert' : 'request'
@@ -296,7 +296,7 @@ export function NodeInspector({
               borderRadius: 8,
             }}
           >
-            <StepGlyph type={meta.type} className="h-4 w-4" />
+            <Icon className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             {renaming ? (
@@ -551,7 +551,7 @@ export function NodeInspector({
               />
               {urlInvalid && (
                 <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--fail-strong)' }}>
-                  <StatusGlyph status="failed" className="h-3.5 w-3.5" />
+                  <AlertCircle className="h-3.5 w-3.5" />
                   {url.trim() ? 'Enter a valid HTTP or HTTPS URL.' : 'Endpoint URL is required.'}
                 </div>
               )}
@@ -1316,7 +1316,7 @@ export function NodeInspector({
               />
               {gqlVarsError && (
                 <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--fail-strong)' }}>
-                  <StatusGlyph status="failed" className="h-3.5 w-3.5" />
+                  <AlertCircle className="h-3.5 w-3.5" />
                   {gqlVarsError}
                 </div>
               )}
@@ -3120,7 +3120,7 @@ export function NodeInspector({
               />
               {gqlVarsError && (
                 <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--fail-strong)' }}>
-                  <StatusGlyph status="failed" className="h-3.5 w-3.5" />
+                  <AlertCircle className="h-3.5 w-3.5" />
                   {gqlVarsError}
                 </div>
               )}

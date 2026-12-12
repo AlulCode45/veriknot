@@ -1,7 +1,6 @@
-import { Clock, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, Plus, Trash2, XCircle } from 'lucide-react';
 import { formatDuration, formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
 import type { FlowSpec, StoredRunSummary } from '../../types';
-import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface FlowSummaryPanelProps {
   spec: FlowSpec | null;
@@ -132,9 +131,9 @@ export function FlowSummaryPanel({
               }}
             >
               {lastRun.status === 'PASSED' ? (
-                <StatusGlyph status="passed" className="h-4 w-4" />
+                <CheckCircle2 className="h-4 w-4" />
               ) : (
-                <StatusGlyph status="failed" className="h-4 w-4" />
+                <XCircle className="h-4 w-4" />
               )}
               {lastRun.status === 'PASSED' ? 'Passed' : 'Failed'}
             </span>

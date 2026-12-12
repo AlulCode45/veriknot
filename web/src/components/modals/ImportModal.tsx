@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FileUp, X } from 'lucide-react';
+import { AlertCircle, FileUp, X } from 'lucide-react';
 import { api } from '../../api';
 import type { ImportFlowResponse } from '../../types';
-import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface ImportModalProps {
   open: boolean;
@@ -185,7 +184,7 @@ export function ImportModal({ open, onImported, onClose }: ImportModalProps) {
               className="flex items-center gap-1.5 text-[12px]"
               style={{ color: 'var(--fail-strong)' }}
             >
-              <StatusGlyph status="failed" className="h-4 w-4 shrink-0" />
+              <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}

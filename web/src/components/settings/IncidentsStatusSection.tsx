@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import type { StatusPageConfig, StoredFlow, StoredIncident } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
-import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface IncidentsStatusSectionProps {
   flows: StoredFlow[];
@@ -370,9 +369,9 @@ export function IncidentsStatusSection({ flows, onToast }: IncidentsStatusSectio
                         }}
                       >
                         {isResolved ? (
-                          <StatusGlyph status="passed" className="h-3 w-3" />
+                          <CheckCircle2 className="h-3 w-3" />
                         ) : (
-                          <StatusGlyph status="degraded" className="h-3 w-3" />
+                          <AlertTriangle className="h-3 w-3" />
                         )}
                         {inc.status}
                       </span>

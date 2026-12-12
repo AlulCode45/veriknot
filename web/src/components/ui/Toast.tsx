@@ -1,5 +1,4 @@
-import { X } from 'lucide-react';
-import { StatusGlyph } from './VeriKnotGlyphs';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 export interface ToastItem {
   id: string;
@@ -22,8 +21,8 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
       aria-live="polite"
     >
       {toasts.map((t) => {
-        const status =
-          t.tone === 'success' ? 'passed' : t.tone === 'error' ? 'failed' : 'info';
+        const Icon =
+          t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
         const color =
           t.tone === 'success'
             ? 'var(--pass-strong)'
@@ -49,7 +48,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
               color: 'var(--text)',
             }}
           >
-            <StatusGlyph status={status} className="mt-0.5 h-4 w-4 shrink-0" style={{ color }} />
+            <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color }} />
             <span className="flex-1 leading-snug">{t.message}</span>
             <button
               type="button"

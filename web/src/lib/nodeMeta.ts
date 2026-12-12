@@ -1,26 +1,41 @@
+import {
+  Braces,
+  Clock,
+  FlaskConical,
+  Globe,
+  Globe2,
+  Lock,
+  Monitor,
+  Plug,
+  Radio,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
 import type { AaaRole, NodeSpec } from '../types';
 
-export type NodeTypeId =
-  | 'arrange'
-  | 'http_act'
-  | 'cli_act'
-  | 'adapter_act'
-  | 'graphql_act'
-  | 'ws_act'
-  | 'browser_act'
-  | 'tcp_act'
-  | 'dns_act'
-  | 'tls_act'
-  | 'delay'
-  | 'subflow'
-  | 'assert';
-
 export interface NodeTypeMeta {
-  type: NodeTypeId;
+  type:
+    | 'arrange'
+    | 'http_act'
+    | 'cli_act'
+    | 'adapter_act'
+    | 'graphql_act'
+    | 'ws_act'
+    | 'browser_act'
+    | 'tcp_act'
+    | 'dns_act'
+    | 'tls_act'
+    | 'delay'
+    | 'subflow'
+    | 'assert';
   label: string;
   shortDescription: string;
   group: 'Arrange' | 'Request' | 'Assert';
   defaultRole: AaaRole;
+  Icon: LucideIcon;
   usesAccentTile: boolean;
 }
 
@@ -31,6 +46,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Define variables and test inputs before requests run',
     group: 'Arrange',
     defaultRole: 'arrange',
+    Icon: SlidersHorizontal,
     usesAccentTile: false,
   },
   {
@@ -39,6 +55,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Pause flow execution for a configured number of milliseconds',
     group: 'Arrange',
     defaultRole: 'arrange',
+    Icon: Clock,
     usesAccentTile: false,
   },
   {
@@ -47,6 +64,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Invoke another saved flow and reuse its extracted variables',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Workflow,
     usesAccentTile: true,
   },
   {
@@ -55,6 +73,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Call an HTTP/REST endpoint with optional inline assertions',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Globe,
     usesAccentTile: true,
   },
   {
@@ -63,6 +82,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Execute a local command or script and inspect exit code & stdout',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Terminal,
     usesAccentTile: true,
   },
   {
@@ -71,6 +91,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Run Pytest, Jest, Vitest, Pest, Go test, or JUnit suites',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: FlaskConical,
     usesAccentTile: true,
   },
   {
@@ -79,6 +100,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Send a GraphQL query or mutation with variables and error checks',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Braces,
     usesAccentTile: true,
   },
   {
@@ -87,6 +109,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Connect via WS/WSS, send messages, and assert received frames',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Radio,
     usesAccentTile: true,
   },
   {
@@ -95,6 +118,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Run headless Chromium steps via CDP and capture screenshots',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Monitor,
     usesAccentTile: true,
   },
   {
@@ -103,6 +127,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Check TCP port reachability and optional banner response',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Plug,
     usesAccentTile: true,
   },
   {
@@ -111,6 +136,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Resolve A/AAAA DNS records and verify expected IP address',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Globe2,
     usesAccentTile: true,
   },
   {
@@ -119,6 +145,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Inspect TLS handshake and assert certificate days remaining',
     group: 'Request',
     defaultRole: 'act_assert',
+    Icon: Lock,
     usesAccentTile: true,
   },
   {
@@ -127,6 +154,7 @@ export const NODE_CATALOG: NodeTypeMeta[] = [
     shortDescription: 'Validate response status, JSONPath, regex, headers, or latency',
     group: 'Assert',
     defaultRole: 'assert',
+    Icon: ShieldCheck,
     usesAccentTile: false,
   },
 ];
