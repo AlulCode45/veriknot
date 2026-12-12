@@ -2,160 +2,160 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces */
-  --bg-canvas: #f5f7fa;
-  --grid-line: #f0f2f6;
-  --grid-dot: #eef1f5;
+  /* Supabase palette reference: Radix colors 0.1.9 with published brand neutrals. */
+  --bg-canvas: #f8f8f8;
+  --grid-line: hsl(210, 16.7%, 97.6%);
+  --grid-dot: hsl(209, 12.2%, 93.2%);
   --surface-1: #ffffff;
-  --surface-2: #f3f5f8;
-  --surface-hover: #e9edf2;
+  --surface-2: hsl(210, 16.7%, 97.6%);
+  --surface-hover: hsl(209, 13.3%, 95.3%);
 
   /* Borders */
-  --border: #dfe4eb;
-  --border-strong: #c8d0da;
+  --border: hsl(208, 11.3%, 88.9%);
+  --border-strong: hsl(205, 10.7%, 78%);
 
   /* Typography colors */
-  --text: #202732;
-  --text-muted: #657080;
-  --text-faint: #8792a0;
+  --text: hsl(206, 24%, 9%);
+  --text-muted: hsl(206, 6%, 43.5%);
+  --text-faint: hsl(206, 6%, 43.5%);
 
-  /* Single Brand Accent */
-  --accent: #315fbd;
-  --accent-hover: #274f9f;
-  --accent-soft: #eaf0fb;
+  /* Functional accent */
+  --accent: hsl(153, 67%, 28.5%);
+  --accent-hover: hsl(155, 40%, 14%);
+  --accent-soft: hsl(139, 55.2%, 94.5%);
   --accent-fg: #ffffff;
 
   /* Semantic Status (always paired with icon + label) */
-  --pass: #25834d;
-  --pass-strong: #1d6e40;
-  --pass-soft: #eaf5ee;
+  --pass: hsl(153, 67%, 28.5%);
+  --pass-strong: hsl(155, 40%, 14%);
+  --pass-soft: hsl(139, 55.2%, 94.5%);
 
-  --fail: #c94346;
-  --fail-strong: #a93639;
-  --fail-soft: #faeded;
+  --fail: hsl(358, 65%, 48.7%);
+  --fail-strong: hsl(354, 50%, 14.6%);
+  --fail-soft: hsl(360, 100%, 96.8%);
 
-  --pending: #ad710d;
-  --pending-strong: #83550b;
-  --pending-soft: #f8f1e4;
+  --pending: hsl(30, 100%, 34%);
+  --pending-strong: hsl(20, 80%, 17%);
+  --pending-soft: hsl(44, 100%, 91.7%);
 
-  --recovery: #16828d;
-  --recovery-strong: #126a73;
-  --recovery-soft: #e7f2f3;
+  --recovery: hsl(192, 85%, 31%);
+  --recovery-strong: hsl(192, 88%, 12.5%);
+  --recovery-soft: hsl(186, 70.2%, 94.4%);
 
   /* Flow node categories */
-  --node-arrange: #7654b2;
-  --node-arrange-soft: rgba(118, 84, 178, 0.1);
-  --node-request: #315fbd;
-  --node-request-soft: rgba(49, 95, 189, 0.1);
-  --node-assert: #16828d;
-  --node-assert-soft: rgba(22, 130, 141, 0.1);
+  --node-arrange: hsl(272, 50%, 45.8%);
+  --node-arrange-soft: hsl(276, 83.1%, 97%);
+  --node-request: hsl(211, 100%, 43.2%);
+  --node-request-soft: hsl(209, 100%, 96.5%);
+  --node-assert: hsl(192, 85%, 31%);
+  --node-assert-soft: hsl(186, 70.2%, 94.4%);
 
   /* Output port and method colors */
-  --port-always: #657080;
+  --port-always: hsl(206, 6%, 43.5%);
   --port-icon: #ffffff;
-  --method-get: #1d6e40;
-  --method-get-soft: #eaf5ee;
-  --method-post: #83550b;
-  --method-post-soft: #f8f1e4;
-  --method-put: #315fbd;
-  --method-put-soft: #eaf0fb;
-  --method-patch: #6b4eb0;
-  --method-patch-soft: #f0ecf8;
-  --method-delete: #a93639;
-  --method-delete-soft: #faeded;
-  --method-head: #657080;
-  --method-head-soft: #f3f5f8;
+  --method-get: hsl(153, 67%, 28.5%);
+  --method-get-soft: hsl(139, 55.2%, 94.5%);
+  --method-post: hsl(24, 100%, 37%);
+  --method-post-soft: hsl(24, 100%, 95.3%);
+  --method-put: hsl(211, 100%, 43.2%);
+  --method-put-soft: hsl(209, 100%, 96.5%);
+  --method-patch: hsl(272, 50%, 45.8%);
+  --method-patch-soft: hsl(276, 83.1%, 97%);
+  --method-delete: hsl(358, 65%, 48.7%);
+  --method-delete-soft: hsl(360, 100%, 96.8%);
+  --method-head: hsl(206, 6%, 43.5%);
+  --method-head-soft: hsl(209, 13.3%, 95.3%);
 
-  --minimap-mask: rgba(246, 247, 249, 0.7);
+  --minimap-mask: rgba(248, 248, 248, 0.7);
 
   /* Diff highlights */
-  --diff-del-bg: rgba(214, 57, 59, 0.09);
-  --diff-del-char: rgba(214, 57, 59, 0.24);
-  --diff-add-bg: rgba(31, 157, 85, 0.09);
-  --diff-add-char: rgba(31, 157, 85, 0.24);
+  --diff-del-bg: hsl(360, 100%, 96.8%);
+  --diff-del-char: hsl(360, 81.7%, 87.8%);
+  --diff-add-bg: hsl(139, 55.2%, 94.5%);
+  --diff-add-char: hsl(143, 40.3%, 79%);
 
   /* Elevation shadows (floating elements only) */
-  --shadow-node: 0 1px 2px rgba(27, 31, 39, 0.04);
-  --shadow-node-hover: 0 2px 5px rgba(27, 31, 39, 0.08);
-  --shadow-float: 0 6px 16px rgba(27, 31, 39, 0.12), 0 1px 2px rgba(27, 31, 39, 0.06);
+  --shadow-node: 0 1px 2px rgba(28, 28, 28, 0.04);
+  --shadow-node-hover: 0 2px 5px rgba(28, 28, 28, 0.08);
+  --shadow-float: 0 6px 16px rgba(28, 28, 28, 0.12), 0 1px 2px rgba(28, 28, 28, 0.06);
   --shadow-selected-node: 0 0 0 2px var(--accent), var(--shadow-node-hover);
-  --backdrop: rgba(27, 31, 39, 0.36);
+  --backdrop: rgba(28, 28, 28, 0.36);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Surfaces */
-  --bg-canvas: #11161c;
-  --grid-line: #151a21;
-  --grid-dot: #1b2028;
-  --surface-1: #171d24;
-  --surface-2: #1e262f;
-  --surface-hover: #252e38;
+  /* Supabase palette reference: Radix colors 0.1.9 with published brand neutrals. */
+  --bg-canvas: #1c1c1c;
+  --grid-line: hsl(195, 7.1%, 11%);
+  --grid-dot: hsl(198, 6.6%, 15.8%);
+  --surface-1: hsl(197, 6.8%, 13.6%);
+  --surface-2: hsl(198, 6.6%, 15.8%);
+  --surface-hover: hsl(199, 6.4%, 17.9%);
 
   /* Borders */
-  --border: #2a333e;
-  --border-strong: #3b4653;
+  --border: hsl(203, 6%, 24.3%);
+  --border-strong: hsl(207, 5.6%, 31.6%);
 
   /* Typography colors */
-  --text: #e2e7ed;
-  --text-muted: #a2adba;
-  --text-faint: #758291;
+  --text: #f8f8f8;
+  --text-muted: hsl(206, 6%, 63%);
+  --text-faint: hsl(206, 6%, 63%);
 
-  /* Single Brand Accent */
-  --accent: #77a0e8;
-  --accent-hover: #91b3ef;
-  --accent-soft: rgba(119, 160, 232, 0.13);
-  --accent-fg: #11161c;
+  /* Functional accent */
+  --accent: hsl(151, 50%, 53.2%);
+  --accent-hover: hsl(151, 49.3%, 46.5%);
+  --accent-soft: hsl(155, 46.7%, 10.9%);
+  --accent-fg: #1c1c1c;
 
   /* Semantic Status */
-  --pass: #50ad74;
-  --pass-strong: #6dc18d;
-  --pass-soft: rgba(80, 173, 116, 0.14);
+  --pass: hsl(151, 50%, 53.2%);
+  --pass-strong: hsl(137, 72%, 94%);
+  --pass-soft: hsl(155, 46.7%, 10.9%);
 
-  --fail: #e16c6c;
-  --fail-strong: #f08a89;
-  --fail-soft: rgba(225, 108, 108, 0.14);
+  --fail: hsl(358, 100%, 69.5%);
+  --fail-strong: hsl(351, 89%, 96%);
+  --fail-soft: hsl(356, 43.4%, 16.4%);
 
-  --pending: #d19b45;
-  --pending-strong: #e1b46c;
-  --pending-soft: rgba(209, 155, 69, 0.14);
+  --pending: hsl(39, 90%, 49.8%);
+  --pending-strong: hsl(39, 97%, 93.2%);
+  --pending-soft: hsl(32, 100%, 10.2%);
 
-  --recovery: #54b4bc;
-  --recovery-strong: #73c8ce;
-  --recovery-soft: rgba(84, 180, 188, 0.14);
+  --recovery: hsl(186, 100%, 42.2%);
+  --recovery-strong: hsl(185, 73%, 93.2%);
+  --recovery-soft: hsl(192, 75.9%, 10.8%);
 
   /* Flow node categories */
-  --node-arrange: #b39be6;
-  --node-arrange-soft: rgba(179, 155, 230, 0.14);
-  --node-request: #77a0e8;
-  --node-request-soft: rgba(119, 160, 232, 0.14);
-  --node-assert: #54b4bc;
-  --node-assert-soft: rgba(84, 180, 188, 0.14);
+  --node-arrange: hsl(275, 80%, 71%);
+  --node-arrange-soft: hsl(281, 37.5%, 16.5%);
+  --node-request: hsl(210, 100%, 66.1%);
+  --node-request-soft: hsl(214, 59.4%, 15.3%);
+  --node-assert: hsl(186, 100%, 42.2%);
+  --node-assert-soft: hsl(192, 75.9%, 10.8%);
 
   /* Output port and method colors */
-  --port-always: #a2adba;
-  --port-icon: #11161c;
-  --method-get: #6dc18d;
-  --method-get-soft: rgba(80, 173, 116, 0.14);
-  --method-post: #e1b46c;
-  --method-post-soft: rgba(209, 155, 69, 0.14);
-  --method-put: #91b3ef;
-  --method-put-soft: rgba(119, 160, 232, 0.14);
-  --method-patch: #b39be6;
-  --method-patch-soft: rgba(179, 155, 230, 0.14);
-  --method-delete: #f08a89;
-  --method-delete-soft: rgba(225, 108, 108, 0.14);
-  --method-head: #a2adba;
-  --method-head-soft: rgba(162, 173, 186, 0.12);
+  --port-always: hsl(206, 6%, 63%);
+  --port-icon: #1c1c1c;
+  --method-get: hsl(151, 50%, 53.2%);
+  --method-get-soft: hsl(155, 46.7%, 10.9%);
+  --method-post: hsl(24, 100%, 62.2%);
+  --method-post-soft: hsl(26, 91.1%, 11.6%);
+  --method-put: hsl(210, 100%, 66.1%);
+  --method-put-soft: hsl(214, 59.4%, 15.3%);
+  --method-patch: hsl(275, 80%, 71%);
+  --method-patch-soft: hsl(281, 37.5%, 16.5%);
+  --method-delete: hsl(358, 100%, 69.5%);
+  --method-delete-soft: hsl(356, 43.4%, 16.4%);
+  --method-head: hsl(206, 6%, 63%);
+  --method-head-soft: hsl(197, 6.8%, 13.6%);
 
-  --minimap-mask: rgba(20, 22, 26, 0.7);
+  --minimap-mask: rgba(28, 28, 28, 0.7);
 
   /* Diff highlights */
-  --diff-del-bg: rgba(240, 96, 95, 0.14);
-  --diff-del-char: rgba(240, 96, 95, 0.32);
-  --diff-add-bg: rgba(61, 186, 111, 0.14);
-  --diff-add-char: rgba(61, 186, 111, 0.32);
+  --diff-del-bg: hsl(356, 43.4%, 16.4%);
+  --diff-del-char: hsl(356, 55.2%, 25.9%);
+  --diff-add-bg: hsl(155, 46.7%, 10.9%);
+  --diff-add-char: hsl(153, 51.8%, 21.8%);
 
   /* Elevation shadows */
   --shadow-node: 0 1px 2px rgba(0, 0, 0, 0.22);
