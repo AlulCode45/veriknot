@@ -152,9 +152,21 @@ export function FlowSidebar({
       {/* Top Controls */}
       <div className="space-y-2 border-b p-3" style={{ borderColor: 'var(--border)' }}>
         <div className="flex items-center justify-between">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-            Flows
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
+              Workspace
+            </span>
+            <span
+              className="px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+              style={{
+                background: 'var(--surface-2)',
+                color: 'var(--text-muted)',
+                borderRadius: 'var(--radius-chip)',
+              }}
+            >
+              {flows.length}
+            </span>
+          </div>
           <div className="flex items-center gap-1">
             <button
               type="button"

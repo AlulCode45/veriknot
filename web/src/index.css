@@ -17,6 +17,105 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* Professional workspace chrome */
+body {
+  overflow: hidden;
+}
+
+header {
+  box-shadow: 0 1px 0 rgba(127, 136, 150, 0.04);
+}
+
+header nav button {
+  height: 100%;
+  min-width: 82px;
+  justify-content: center;
+  border-radius: 0;
+}
+
+header nav button:hover {
+  background: var(--surface-2);
+}
+
+aside {
+  scrollbar-gutter: stable;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+input,
+textarea,
+button {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+.react-flow {
+  background: var(--bg-canvas);
+}
+
+.react-flow__node {
+  font-family: var(--font-sans);
+}
+
+.react-flow__edge-path {
+  stroke-width: 1.5;
+}
+
+.react-flow__controls,
+.react-flow__controls button {
+  background: var(--surface-1);
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.vk-metrics-bar {
+  min-height: 68px;
+  background:
+    linear-gradient(180deg, rgba(110, 156, 245, 0.025), transparent),
+    var(--surface-1);
+}
+
+.vk-metrics-bar > div:first-child > div {
+  min-width: 76px;
+  padding-right: 16px;
+  border-right: 1px solid var(--border);
+}
+
+.vk-metrics-bar > div:first-child > div:last-child {
+  border-right: 0;
+}
+
 .font-mono,
 code,
 pre,

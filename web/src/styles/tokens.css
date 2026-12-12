@@ -3,8 +3,8 @@
   color-scheme: light;
 
   /* Surfaces */
-  --bg-canvas: #f6f7f9;
-  --grid-dot: #d5d9e0;
+  --bg-canvas: #f4f6fa;
+  --grid-dot: #d8dde8;
   --surface-1: #ffffff;
   --surface-2: #f1f3f6;
   --surface-hover: #eaedf2;
@@ -19,9 +19,9 @@
   --text-faint: #8a93a1;
 
   /* Single Brand Accent */
-  --accent: #2f6fed;
-  --accent-hover: #255cd0;
-  --accent-soft: #e8f0fe;
+  --accent: #3568d4;
+  --accent-hover: #2856b5;
+  --accent-soft: #edf3ff;
   --accent-fg: #ffffff;
 
   /* Semantic Status (always paired with icon + label) */
@@ -58,25 +58,25 @@
   color-scheme: dark;
 
   /* Surfaces */
-  --bg-canvas: #14161a;
-  --grid-dot: #262b35;
-  --surface-1: #1b1e24;
-  --surface-2: #232730;
-  --surface-hover: #2a2f3a;
+  --bg-canvas: #0d1117;
+  --grid-dot: #252b35;
+  --surface-1: #151a21;
+  --surface-2: #1c232d;
+  --surface-hover: #252d38;
 
   /* Borders */
-  --border: #2c313b;
-  --border-strong: #3a404c;
+  --border: #262d38;
+  --border-strong: #3a4452;
 
   /* Typography colors */
-  --text: #e7e9ed;
-  --text-muted: #a0a8b5;
-  --text-faint: #707989;
+  --text: #e6edf3;
+  --text-muted: #9aa7b5;
+  --text-faint: #697586;
 
   /* Single Brand Accent */
-  --accent: #5b8def;
-  --accent-hover: #4b7ee3;
-  --accent-soft: rgba(91, 141, 239, 0.16);
+  --accent: #6e9cf5;
+  --accent-hover: #88acf5;
+  --accent-soft: rgba(110, 156, 245, 0.14);
   --accent-fg: #ffffff;
 
   /* Semantic Status */
@@ -129,8 +129,8 @@
   --radius-panel: 12px;
 
   /* Dimensions */
-  --header-h: 52px;
-  --sidebar-w: 240px;
+  --header-h: 56px;
+  --sidebar-w: 252px;
   --sidebar-rail-w: 56px;
   --control-h-sm: 32px;
   --control-h: 36px;

@@ -64,6 +64,39 @@ export function FlowSummaryPanel({
         </p>
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        <div
+          className="border p-3"
+          style={{
+            background: 'var(--surface-1)',
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-control)',
+          }}
+        >
+          <div className="text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--text-faint)' }}>
+            Steps
+          </div>
+          <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+            {spec.nodes.length}
+          </div>
+        </div>
+        <div
+          className="border p-3"
+          style={{
+            background: 'var(--surface-1)',
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-control)',
+          }}
+        >
+          <div className="text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--text-faint)' }}>
+            Assertions
+          </div>
+          <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums" style={{ color: 'var(--text)' }}>
+            {spec.nodes.reduce((sum, node) => sum + (node.assertions?.length ?? 0), 0)}
+          </div>
+        </div>
+      </div>
+
       {/* Last Run Card */}
       <div
         className="space-y-2 border p-3"

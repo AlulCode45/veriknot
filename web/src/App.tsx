@@ -1269,6 +1269,31 @@ function StudioInner() {
                 </ReactFlow>
               )}
 
+              {parsedSpec && parsedSpec.nodes.length > 0 && (
+                <div
+                  className="absolute left-4 top-4 flex items-center gap-2 border px-2.5 py-1.5"
+                  style={{
+                    zIndex: 'var(--z-controls)',
+                    background: 'var(--surface-1)',
+                    borderColor: 'var(--border)',
+                    borderRadius: 'var(--radius-control)',
+                    boxShadow: 'var(--shadow-node)',
+                  }}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: scheduleActive ? 'var(--pass)' : 'var(--text-faint)' }}
+                  />
+                  <span className="text-[11px] font-semibold" style={{ color: 'var(--text)' }}>
+                    {parsedSpec.nodes.length} steps
+                  </span>
+                  <span style={{ color: 'var(--border-strong)' }}>/</span>
+                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    {parsedSpec.edges.length} connections
+                  </span>
+                </div>
+              )}
+
               <CanvasControls
                 locked={canvasLocked}
                 showMinimap={showMinimap}

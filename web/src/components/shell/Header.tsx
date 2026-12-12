@@ -12,6 +12,8 @@ import {
   MoreHorizontal,
   Save,
   Search,
+  Settings,
+  Workflow,
   Trash2,
 } from 'lucide-react';
 import { humanizeCron } from '../../lib/cronHuman';
@@ -200,22 +202,24 @@ export function Header({
       <nav aria-label="Primary workspace views" className="flex h-full items-center gap-1">
         {(
           [
-            { id: 'editor', label: 'Editor' },
-            { id: 'runs', label: 'Runs' },
-            { id: 'settings', label: 'Settings' },
+            { id: 'editor', label: 'Editor', icon: Workflow },
+            { id: 'runs', label: 'Runs', icon: Activity },
+            { id: 'settings', label: 'Settings', icon: Settings },
           ] as const
         ).map((t) => {
           const active = activeTab === t.id;
+          const Icon = t.icon;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => onTabChange(t.id)}
-              className="relative flex h-full items-center px-3 text-[13px] font-medium transition-colors"
+              className="relative flex h-full items-center gap-1.5 px-3 text-[13px] font-medium transition-colors"
               style={{
                 color: active ? 'var(--text)' : 'var(--text-muted)',
               }}
             >
+              <Icon className="h-3.5 w-3.5" />
               {t.label}
               {active && (
                 <span
@@ -428,7 +432,7 @@ export function Header({
           type="button"
           onClick={onOpenPalette}
           aria-label="Search commands and flows"
-          className="hidden items-center gap-2 border px-2.5 text-[12px] md:inline-flex"
+          className="hidden items-center gap-2 whitespace-nowrap border px-2.5 text-[12px] md:inline-flex"
           style={{
             height: 'var(--control-h-sm)',
             background: 'var(--surface-2)',

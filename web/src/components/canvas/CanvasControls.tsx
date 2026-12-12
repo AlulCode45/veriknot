@@ -190,7 +190,7 @@ export function CanvasControls({
             <button
               type="button"
               onClick={onOpenPicker}
-              className="inline-flex h-9 items-center gap-1.5 border px-3 text-[13px] font-medium transition-colors"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border px-3 text-[13px] font-medium transition-colors"
               style={{
                 background: 'var(--surface-1)',
                 borderColor: 'var(--border-strong)',
@@ -209,7 +209,7 @@ export function CanvasControls({
             disabled={running || !canRun}
             onClick={onRunFlow}
             title="Run flow (Ctrl/Cmd+Enter)"
-            className="inline-flex h-9 items-center gap-2 px-4 text-[13px] font-semibold transition-colors disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap px-4 text-[13px] font-semibold transition-colors disabled:opacity-50"
             style={{
               background: 'var(--accent)',
               color: 'var(--accent-fg)',

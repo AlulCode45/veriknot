@@ -309,7 +309,7 @@ export function RunsView({
     <div className="flex flex-1 flex-col overflow-hidden">
       {metrics && (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-[12px]"
+          className="vk-metrics-bar flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-[12px]"
           style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
         >
           <div className="flex flex-wrap items-center gap-5">
