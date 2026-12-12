@@ -213,7 +213,7 @@ export function CanvasControls({
             style={{
               background: 'var(--accent)',
               color: 'var(--accent-fg)',
-              borderRadius: '9999px',
+              borderRadius: 'var(--radius-control)',
               boxShadow: 'var(--shadow-float)',
             }}
           >

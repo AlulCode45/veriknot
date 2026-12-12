@@ -53,7 +53,7 @@ export function FlowSummaryPanel({
   };
 
   return (
-    <div className="space-y-5 p-4 text-[13px]">
+    <div className="space-y-4 p-3 text-[13px]">
       {/* Flow Overview */}
       <div className="space-y-1">
         <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>
@@ -66,7 +66,7 @@ export function FlowSummaryPanel({
 
       <div className="grid grid-cols-2 gap-2">
         <div
-          className="border p-3"
+          className="border p-2.5"
           style={{
             background: 'var(--surface-1)',
             borderColor: 'var(--border)',
@@ -81,7 +81,7 @@ export function FlowSummaryPanel({
           </div>
         </div>
         <div
-          className="border p-3"
+          className="border p-2.5"
           style={{
             background: 'var(--surface-1)',
             borderColor: 'var(--border)',
@@ -99,7 +99,7 @@ export function FlowSummaryPanel({
 
       {/* Last Run Card */}
       <div
-        className="space-y-2 border p-3"
+        className="space-y-2 border p-2.5"
         style={{
           background: 'var(--surface-2)',
           borderColor: 'var(--border)',

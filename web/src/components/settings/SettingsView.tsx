@@ -65,45 +65,52 @@ export function SettingsView({
   const overlap = spec?.schedule?.overlap_policy ?? 'skip_if_running';
   const maxRetries = spec?.retry_policy?.max_retries ?? 0;
   const backoffMs = spec?.retry_policy?.backoff_ms ?? 1000;
+  const sectionTitles = {
+    general: 'Flow & schedule',
+    environments: 'Environments & secrets',
+    alerts: 'Alert channels',
+    incidents: 'Incidents & status',
+    audit: 'Audit log',
+  } as const;
+  const sectionDescriptions = {
+    general: 'Configure flow identity, execution schedule, retries, and tracing.',
+    environments: 'Manage runtime variables and secrets by deployment environment.',
+    alerts: 'Route failure notifications and configure alert thresholds.',
+    incidents: 'Review incidents and manage public status information.',
+    audit: 'Review operational changes and administrative activity.',
+  } as const;
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            className="inline-flex border p-0.5 text-[12px]"
-            style={{
-              background: 'var(--surface-2)',
-              borderColor: 'var(--border)',
-              borderRadius: 'var(--radius-control)',
-            }}
+    <div className="vk-settings-layout">
+      <nav className="vk-settings-nav" aria-label="Settings sections">
+        <div className="vk-settings-nav-heading">Configuration</div>
+        {(
+          [
+            { id: 'general', label: 'Flow & schedule' },
+            { id: 'environments', label: 'Environments' },
+            { id: 'alerts', label: 'Alert channels' },
+            { id: 'incidents', label: 'Incidents & status' },
+            { id: 'audit', label: 'Audit log' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSection(item.id)}
+            aria-current={section === item.id ? 'page' : undefined}
+            className={`vk-settings-nav-item${section === item.id ? ' is-active' : ''}`}
           >
-            {(
-              [
-                { id: 'general', label: 'Flow & Schedule' },
-                { id: 'environments', label: 'Environments & Secrets' },
-                { id: 'alerts', label: 'Alert Channels' },
-                { id: 'incidents', label: 'Incidents & Status' },
-                { id: 'audit', label: 'Audit Log' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSection(t.id)}
-                className="px-3 py-1.5 font-medium transition-colors"
-                style={{
-                  background: section === t.id ? 'var(--surface-1)' : 'transparent',
-                  color: section === t.id ? 'var(--text)' : 'var(--text-muted)',
-                  borderRadius: 'var(--radius-chip)',
-                  boxShadow: section === t.id ? 'var(--shadow-node)' : 'none',
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+            {item.label}
+          </button>
+        ))}
+      </nav>
 
+      <main className="vk-settings-content">
+        <div className="vk-settings-page-heading">
+          <div>
+            <h2>{sectionTitles[section]}</h2>
+            <p>{sectionDescriptions[section]}</p>
+          </div>
           <button
             type="button"
             onClick={onOpenYaml}
@@ -126,16 +133,8 @@ export function SettingsView({
 
         {section === 'general' && spec && (
           <>
-
-        {/* General */}
-        <section
-          className="space-y-3 border p-4"
-          style={{
-            background: 'var(--surface-1)',
-            borderColor: 'var(--border)',
-            borderRadius: 'var(--radius-panel)',
-          }}
-        >
+        <div className="vk-settings-form-grid">
+        <section className="vk-settings-card space-y-3">
           <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
             General
           </h3>
@@ -199,22 +198,17 @@ export function SettingsView({
         </section>
 
         {/* Schedule & Overlap */}
-        <section
-          className="space-y-3 border p-4"
-          style={{
-            background: 'var(--surface-1)',
-            borderColor: 'var(--border)',
-            borderRadius: 'var(--radius-panel)',
-          }}
-        >
+        <section className="vk-settings-card space-y-3">
           <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
             Schedule
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1">
-              <span className="flex items-center justify-between text-[12px] font-medium">
+              <span className="flex items-center justify-between gap-2 text-[12px] font-medium">
                 <span style={{ color: 'var(--text-muted)' }}>Cron expression</span>
-                <span style={{ color: 'var(--accent)' }}>{humanizeCron(cron)}</span>
+                <span className="whitespace-nowrap text-[11px]" style={{ color: 'var(--accent)' }}>
+                  {humanizeCron(cron)}
+                </span>
               </span>
               <input
                 type="text"
@@ -270,14 +264,7 @@ export function SettingsView({
         </section>
 
         {/* Retry Policy */}
-        <section
-          className="space-y-3 border p-4"
-          style={{
-            background: 'var(--surface-1)',
-            borderColor: 'var(--border)',
-            borderRadius: 'var(--radius-panel)',
-          }}
-        >
+        <section className="vk-settings-card space-y-3">
           <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
             Retry policy
           </h3>
@@ -344,14 +331,7 @@ export function SettingsView({
         </section>
 
         {/* Observability & Tracing */}
-        <section
-          className="space-y-3 border p-4"
-          style={{
-            background: 'var(--surface-1)',
-            borderColor: 'var(--border)',
-            borderRadius: 'var(--radius-panel)',
-          }}
-        >
+        <section className="vk-settings-card vk-settings-tracing-card space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
@@ -391,9 +371,10 @@ export function SettingsView({
             />
           </label>
         </section>
+        </div>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }

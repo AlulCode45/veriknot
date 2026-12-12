@@ -154,7 +154,7 @@ export function FlowSidebar({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
-              Workspace
+              Flows
             </span>
             <span
               className="px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
@@ -171,7 +171,9 @@ export function FlowSidebar({
             <button
               type="button"
               onClick={onNewFlow}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[12px] font-medium transition-colors"
+              aria-label="New flow"
+              title="Create flow"
+              className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[12px] font-medium transition-colors"
               style={{
                 background: 'var(--accent-soft)',
                 color: 'var(--accent)',
@@ -179,7 +181,7 @@ export function FlowSidebar({
               }}
             >
               <Plus className="h-3.5 w-3.5" />
-              New flow
+              New
             </button>
             <button
               type="button"

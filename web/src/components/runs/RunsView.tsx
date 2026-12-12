@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -53,6 +53,19 @@ export function RunsView({
   const [metricsHours, setMetricsHours] = useState<24 | 168 | 720>(24);
   const [metrics, setMetrics] = useState<FlowMetrics | null>(null);
   const [traceUrlTemplate, setTraceUrlTemplate] = useState<string | null>(null);
+  const initialRunRequest = useRef<{ flowId: string; runId: string } | null>(null);
+
+  useEffect(() => {
+    if (initialRunRequest.current?.flowId !== flowId) {
+      initialRunRequest.current = null;
+    }
+    const latestRun = runs[0];
+    if (!flowId || loading || selectedRun || !latestRun) return;
+    if (initialRunRequest.current?.runId === latestRun.id) return;
+
+    initialRunRequest.current = { flowId, runId: latestRun.id };
+    onSelectRun(latestRun.id);
+  }, [flowId, loading, onSelectRun, runs, selectedRun]);
 
   useEffect(() => {
     void api
@@ -309,7 +322,7 @@ export function RunsView({
     <div className="flex flex-1 flex-col overflow-hidden">
       {metrics && (
         <div
-          className="vk-metrics-bar flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-[12px]"
+          className="vk-metrics-bar flex flex-wrap items-center justify-between gap-3 border-b px-4 py-1.5 text-[12px]"
           style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
         >
           <div className="flex flex-wrap items-center gap-5">
@@ -387,7 +400,7 @@ export function RunsView({
       <div className="flex flex-1 overflow-hidden">
       {/* Left Run List */}
       <div
-        className="flex w-80 shrink-0 flex-col border-r"
+        className="flex w-72 shrink-0 flex-col border-r"
         style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
       >
         <div
@@ -492,16 +505,16 @@ export function RunsView({
       </div>
 
       {/* Right Run Detail */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div className="flex-1 overflow-y-auto p-4">
         {!selectedRun ? (
           <div className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
             Select a run from the list to inspect step timing, assertions, and response payloads.
           </div>
         ) : (
-          <div className="mx-auto max-w-4xl space-y-4">
+          <div className="w-full space-y-3">
             {/* Run Summary Header */}
             <div
-              className="flex flex-wrap items-center justify-between gap-3 border p-4"
+              className="flex flex-wrap items-center justify-between gap-3 border p-3"
               style={{
                 background: 'var(--surface-1)',
                 borderColor: 'var(--border)',
