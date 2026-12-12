@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { NODE_CATALOG, type NodeTypeMeta } from '../../lib/nodeMeta';
+import { StepGlyph } from '../ui/VeriKnotGlyphs';
 
 interface NodePickerProps {
   open: boolean;
@@ -118,7 +119,6 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
         <div className="max-h-72 space-y-1 overflow-y-auto p-2">
           {filtered.map((item, idx) => {
             const selected = idx === activeIndex;
-            const Icon = item.Icon;
             return (
               <button
                 key={item.type}
@@ -142,7 +142,7 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
                     borderRadius: 8,
                   }}
                 >
-                  <Icon className="h-5 w-5" />
+                  <StepGlyph type={item.type} className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

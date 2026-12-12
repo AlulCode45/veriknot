@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { AlertCircle, LockKeyhole } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
 import { api, UNAUTHORIZED_EVENT } from '../../api';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface AuthContextValue {
   authRequired: boolean;
@@ -155,7 +156,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               style={{ color: 'var(--fail-strong)' }}
               role="alert"
             >
-              <AlertCircle className="h-4 w-4 shrink-0" />
+              <StatusGlyph status="failed" className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}

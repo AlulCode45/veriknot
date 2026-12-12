@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
-  AlertCircle,
   Check,
   Copy,
   Infinity,
@@ -11,11 +10,11 @@ import {
   Play,
   Plus,
   Power,
-  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
 import { getNodeMeta } from '../../lib/nodeMeta';
+import { StatusGlyph, StepGlyph } from '../ui/VeriKnotGlyphs';
 import type { NodeExecutionResult, NodeSpec } from '../../types';
 import { INPUT_PORT_TOP_PX, OUTPUT_PORTS, type OutputPortId } from './portConstants';
 
@@ -61,7 +60,6 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   } = data;
 
   const meta = getNodeMeta(spec);
-  const Icon = meta.Icon;
   const typeColor = `var(--node-${meta.group.toLowerCase()})`;
   const typeColorSoft = `var(--node-${meta.group.toLowerCase()}-soft)`;
   const disabled = Boolean(spec.config?.disabled);
@@ -279,9 +277,9 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               {isRunning ? (
                 <Loader2 className="vk-spin h-2.5 w-2.5" />
               ) : status === 'PASSED' ? (
-                <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                <StatusGlyph status="passed" className="h-3 w-3" />
               ) : isFailed ? (
-                <AlertCircle className="h-3 w-3" strokeWidth={3} />
+                <StatusGlyph status="failed" className="h-3 w-3" />
               ) : (
                 <Minus className="h-2.5 w-2.5" strokeWidth={3} />
               )}
@@ -299,7 +297,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               borderRadius: 'var(--radius-control)',
             }}
           >
-            <Icon className="h-[18px] w-[18px]" />
+            <StepGlyph type={meta.type} className="h-[18px] w-[18px]" />
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
@@ -521,7 +519,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   borderRadius: 'var(--radius-chip)',
                 }}
               >
-                <ShieldCheck className="h-3 w-3" />
+                <StepGlyph type="assert" className="h-3 w-3" />
                 {passedAssertions}/{totalRunAssertions} passed
               </span>
             ) : assertionsCount > 0 ? (
@@ -533,7 +531,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   borderRadius: 'var(--radius-chip)',
                 }}
               >
-                <ShieldCheck className="h-3 w-3" />
+                <StepGlyph type="assert" className="h-3 w-3" />
                 {assertionsCount === 1 ? '1 assertion' : `${assertionsCount} assertions`}
               </span>
             ) : (

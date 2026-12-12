@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -11,11 +9,11 @@ import {
   RefreshCw,
   Search,
   Terminal,
-  XCircle,
 } from 'lucide-react';
 import { api } from '../../api';
 import { formatDuration, formatRelativeTime } from '../../lib/cronHuman';
 import type { FlowMetrics, FlowRunResult, StoredRunSummary } from '../../types';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 import { AlertTimeline } from './AlertTimeline';
 import { DiffViewer } from './DiffViewer';
 import { ResponseViewer } from './ResponseViewer';
@@ -236,7 +234,7 @@ export function RunsView({
   if (error) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <AlertCircle className="h-7 w-7" style={{ color: 'var(--fail)' }} />
+        <StatusGlyph status="failed" className="h-7 w-7" style={{ color: 'var(--fail)' }} />
         <div className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>
           Could not load run history
         </div>
@@ -474,9 +472,9 @@ export function RunsView({
               >
                 <div className="flex min-w-0 items-center gap-2">
                   {pass ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--pass)' }} />
+                    <StatusGlyph status="passed" className="h-4 w-4 shrink-0" style={{ color: 'var(--pass)' }} />
                   ) : (
-                    <XCircle className="h-4 w-4 shrink-0" style={{ color: 'var(--fail)' }} />
+                    <StatusGlyph status="failed" className="h-4 w-4 shrink-0" style={{ color: 'var(--fail)' }} />
                   )}
                   <div className="min-w-0">
                     <div className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
@@ -533,9 +531,9 @@ export function RunsView({
                   }}
                 >
                   {selectedRun.status === 'PASSED' ? (
-                    <CheckCircle2 className="h-4 w-4" />
+                    <StatusGlyph status="passed" className="h-4 w-4" />
                   ) : (
-                    <XCircle className="h-4 w-4" />
+                    <StatusGlyph status="failed" className="h-4 w-4" />
                   )}
                   {selectedRun.status === 'PASSED' ? 'Run passed' : 'Run failed'}
                 </span>
@@ -792,9 +790,9 @@ export function RunsView({
                           <ChevronRight className="h-4 w-4" style={{ color: 'var(--text-muted)' }} />
                         )}
                         {pass ? (
-                          <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--pass)' }} />
+                          <StatusGlyph status="passed" className="h-4 w-4" style={{ color: 'var(--pass)' }} />
                         ) : (
-                          <XCircle className="h-4 w-4" style={{ color: 'var(--fail)' }} />
+                          <StatusGlyph status="failed" className="h-4 w-4" style={{ color: 'var(--fail)' }} />
                         )}
                         <span className="font-mono text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
                           {node.node_id}
@@ -849,9 +847,9 @@ export function RunsView({
                                 <div className="flex items-center justify-between gap-2 text-[12px]">
                                   <span className="inline-flex items-center gap-1.5 font-medium">
                                     {a.passed ? (
-                                      <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--pass)' }} />
+                                      <StatusGlyph status="passed" className="h-3.5 w-3.5" style={{ color: 'var(--pass)' }} />
                                     ) : (
-                                      <XCircle className="h-3.5 w-3.5" style={{ color: 'var(--fail)' }} />
+                                      <StatusGlyph status="failed" className="h-3.5 w-3.5" style={{ color: 'var(--fail)' }} />
                                     )}
                                     <span style={{ color: 'var(--text)' }}>{a.assertion_type}</span>
                                     <span style={{ color: 'var(--text-muted)' }}>{a.message}</span>

@@ -1,8 +1,9 @@
-import { CheckCircle2, X, XCircle } from 'lucide-react';
+import { X } from 'lucide-react';
 import { getNodeTypeLabel } from '../../lib/nodeMeta';
 import type { FlowRunResult, NodeSpec } from '../../types';
 import { DiffViewer } from '../runs/DiffViewer';
 import { ResponseViewer } from '../runs/ResponseViewer';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 import { NodeInspector } from './NodeInspector';
 
 interface NodeDetailModalProps {
@@ -153,9 +154,9 @@ export function NodeDetailModal({
                     <div key={idx} className="space-y-1.5">
                       <div className="flex items-center gap-1.5 text-[12px]">
                         {a.passed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--pass)' }} />
+                          <StatusGlyph status="passed" className="h-3.5 w-3.5" style={{ color: 'var(--pass)' }} />
                         ) : (
-                          <XCircle className="h-3.5 w-3.5" style={{ color: 'var(--fail)' }} />
+                          <StatusGlyph status="failed" className="h-3.5 w-3.5" style={{ color: 'var(--fail)' }} />
                         )}
                         <span className="font-medium">{a.assertion_type}</span>
                         <span style={{ color: 'var(--text-muted)' }}>{a.message}</span>

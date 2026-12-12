@@ -1,16 +1,15 @@
 import {
   ArrowDown,
   ArrowUp,
-  CheckCircle2,
   ChevronDown,
   GripVertical,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { ASSERTION_META } from '../../lib/nodeMeta';
 import type { AssertionOutcome, AssertionRule } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface AssertionCardProps {
   rule: AssertionRule;
@@ -327,9 +326,9 @@ export function AssertionCard({
         >
           <span className="inline-flex items-center gap-1 font-medium">
             {outcome.passed ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <StatusGlyph status="passed" className="h-3.5 w-3.5 shrink-0" />
             ) : (
-              <XCircle className="h-3.5 w-3.5 shrink-0" />
+              <StatusGlyph status="failed" className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>{outcome.passed ? 'Passed' : 'Failed'}</span>
           </span>

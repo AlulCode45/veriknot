@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface YamlModalProps {
   open: boolean;
@@ -58,7 +59,7 @@ export function YamlModal({
                   borderRadius: 'var(--radius-chip)',
                 }}
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Synced with graph
+                <StatusGlyph status="passed" className="h-3.5 w-3.5" /> Synced with graph
               </span>
             ) : (
               <span
@@ -69,7 +70,7 @@ export function YamlModal({
                   borderRadius: 'var(--radius-chip)',
                 }}
               >
-                <AlertCircle className="h-3.5 w-3.5" /> {errorText || 'Parse error'}
+                <StatusGlyph status="failed" className="h-3.5 w-3.5" /> {errorText || 'Parse error'}
               </span>
             )}
           </div>

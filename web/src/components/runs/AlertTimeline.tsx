@@ -1,6 +1,7 @@
-import { Clock, RotateCcw, XCircle } from 'lucide-react';
+import { Clock, RotateCcw } from 'lucide-react';
 import { formatRelativeTime } from '../../lib/cronHuman';
 import type { RunStatus } from '../../types';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface AlertTimelineProps {
   status: RunStatus;
@@ -56,7 +57,7 @@ export function AlertTimeline({ status, timestampIso }: AlertTimelineProps) {
             borderRadius: 'var(--radius-chip)',
           }}
         >
-          <XCircle className="h-3.5 w-3.5" />
+          <StatusGlyph status="failed" className="h-3.5 w-3.5" />
           Failure
         </span>
 

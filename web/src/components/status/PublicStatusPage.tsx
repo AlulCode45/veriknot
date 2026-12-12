@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
-  CircleHelp,
   Moon,
   RefreshCw,
   Sun,
-  XCircle,
 } from 'lucide-react';
 import { api } from '../../api';
 import { formatDuration, formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
 import type { PublicStatusSummary } from '../../types';
+import { StatusGlyph, VeriKnotMark } from '../ui/VeriKnotGlyphs';
 
 function getInitialTheme(): 'light' | 'dark' {
   const saved = localStorage.getItem('veriknot-theme');
@@ -60,7 +57,7 @@ export function PublicStatusPage() {
         label: 'All systems operational',
         bg: 'var(--pass-soft)',
         fg: 'var(--pass-strong)',
-        Icon: CheckCircle2,
+        glyph: 'passed' as const,
       };
     }
     if (s === 'degraded') {
@@ -68,7 +65,7 @@ export function PublicStatusPage() {
         label: 'Partial degradation detected',
         bg: 'var(--pending-soft)',
         fg: 'var(--pending-strong)',
-        Icon: AlertTriangle,
+        glyph: 'degraded' as const,
       };
     }
     if (s === 'outage') {
@@ -76,18 +73,17 @@ export function PublicStatusPage() {
         label: 'Active incident detected',
         bg: 'var(--fail-soft)',
         fg: 'var(--fail-strong)',
-        Icon: XCircle,
+        glyph: 'failed' as const,
       };
     }
     return {
       label: 'No checks recorded yet',
       bg: 'var(--surface-2)',
       fg: 'var(--text-muted)',
-      Icon: CircleHelp,
+      glyph: 'unknown' as const,
     };
   })();
 
-  const OverallIcon = overallMeta.Icon;
   const flowCounts = summary?.flows.reduce(
     (counts, flow) => {
       counts.total += 1;
@@ -138,20 +134,7 @@ export function PublicStatusPage() {
                 style={{ borderRadius: 'var(--radius-chip)' }}
               />
             ) : (
-              <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-                <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
-                <path
-                  d="M 8 11 L 16 21 L 24 11"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="8" cy="11" r="2.2" fill="#FFFFFF" />
-                <circle cx="16" cy="21" r="2.2" fill="#FFFFFF" />
-                <circle cx="24" cy="11" r="2.2" fill="#FFFFFF" />
-              </svg>
+              <VeriKnotMark className="h-7 w-7 shrink-0" />
             )}
             <div>
               <div className="text-[13px] font-semibold leading-5">
@@ -266,7 +249,7 @@ export function PublicStatusPage() {
                 borderRadius: 'var(--radius-control)',
               }}
             >
-              <OverallIcon className="h-5 w-5" />
+              <StatusGlyph status={overallMeta.glyph} className="h-5 w-5 shrink-0" />
             </div>
             <div className="min-w-0">
               <div
@@ -451,13 +434,12 @@ export function PublicStatusPage() {
               {summary.flows.map((flow, index) => {
                 const badge =
                   flow.current_status === 'operational'
-                    ? { label: 'Operational', bg: 'var(--pass-soft)', fg: 'var(--pass-strong)', Icon: CheckCircle2 }
+                    ? { label: 'Operational', bg: 'var(--pass-soft)', fg: 'var(--pass-strong)', glyph: 'passed' as const }
                     : flow.current_status === 'degraded'
-                      ? { label: 'Degraded', bg: 'var(--pending-soft)', fg: 'var(--pending-strong)', Icon: AlertTriangle }
+                      ? { label: 'Degraded', bg: 'var(--pending-soft)', fg: 'var(--pending-strong)', glyph: 'degraded' as const }
                       : flow.current_status === 'outage'
-                        ? { label: 'Outage', bg: 'var(--fail-soft)', fg: 'var(--fail-strong)', Icon: XCircle }
-                        : { label: 'No data', bg: 'var(--surface-2)', fg: 'var(--text-muted)', Icon: CircleHelp };
-                const BadgeIcon = badge.Icon;
+                        ? { label: 'Outage', bg: 'var(--fail-soft)', fg: 'var(--fail-strong)', glyph: 'failed' as const }
+                        : { label: 'No data', bg: 'var(--surface-2)', fg: 'var(--text-muted)', glyph: 'unknown' as const };
                 const emptyTicks = Math.max(0, 30 - flow.recent_runs.length);
 
                 return (
@@ -481,7 +463,7 @@ export function PublicStatusPage() {
                               borderRadius: 'var(--radius-chip)',
                             }}
                           >
-                            <BadgeIcon className="h-3 w-3" />
+                            <StatusGlyph status={badge.glyph} className="h-3 w-3 shrink-0" />
                             {badge.label}
                           </span>
                           {flow.in_maintenance && (
@@ -613,9 +595,9 @@ export function PublicStatusPage() {
                             }}
                           >
                             {isResolved ? (
-                              <CheckCircle2 className="h-3 w-3" />
+                              <StatusGlyph status="passed" className="h-3 w-3 shrink-0" />
                             ) : (
-                              <AlertTriangle className="h-3 w-3" />
+                              <StatusGlyph status="degraded" className="h-3 w-3 shrink-0" />
                             )}
                             {inc.status}
                           </span>

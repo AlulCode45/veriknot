@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  Circle,
   LayoutTemplate,
   Moon,
   PanelLeftClose,
@@ -10,10 +8,10 @@ import {
   Plus,
   Search,
   Sun,
-  XCircle,
 } from 'lucide-react';
 import { formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
 import type { RunStatus, StoredFlow, StoredRunSummary } from '../../types';
+import { StatusGlyph } from '../ui/VeriKnotGlyphs';
 
 interface FlowSidebarProps {
   flows: StoredFlow[];
@@ -59,12 +57,12 @@ export function FlowSidebar({
 
   const renderStatusIcon = (status?: RunStatus) => {
     if (status === 'PASSED') {
-      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--pass)' }} />;
+      return <StatusGlyph status="passed" className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--pass)' }} />;
     }
     if (status === 'FAILED' || status === 'ERROR') {
-      return <XCircle className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--fail)' }} />;
+      return <StatusGlyph status="failed" className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--fail)' }} />;
     }
-    return <Circle className="h-3 w-3 shrink-0" style={{ color: 'var(--text-faint)' }} />;
+    return <StatusGlyph status="unknown" className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-faint)' }} />;
   };
 
   if (collapsed) {
