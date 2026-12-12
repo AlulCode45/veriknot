@@ -74,12 +74,12 @@ edges: []
 
 const NODE_TYPES = { veriknot: VeriKnotNode };
 const EDGE_TYPES = { veriknot: VeriKnotEdge };
+const THEME_STORAGE_KEY = 'veriknot-theme';
 
 function getInitialTheme(): 'light' | 'dark' {
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-    return 'dark';
-  }
-  return 'light';
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 type PickerTarget =
@@ -165,6 +165,7 @@ function StudioInner() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
   // Track unsaved state
