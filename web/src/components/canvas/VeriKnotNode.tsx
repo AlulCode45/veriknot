@@ -87,6 +87,8 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const method = String(spec.config?.method ?? 'GET');
   const methodTone = HTTP_METHOD_TONES[method.toUpperCase()] ?? HTTP_METHOD_TONES.GET;
   const url = String(spec.config?.url ?? '');
+  const showTypeLabel =
+    (spec.name || spec.id).trim().toLowerCase() !== meta.label.trim().toLowerCase();
   const varsCount =
     spec.config?.vars && typeof spec.config.vars === 'object'
       ? Object.keys(spec.config.vars as Record<string, unknown>).length
@@ -301,12 +303,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
-            <div
-              className="vk-node-type mb-0.5 text-[10px] font-semibold uppercase tracking-[0.08em]"
-              style={{ color: typeColor }}
-            >
-              {meta.label}
-            </div>
+            {showTypeLabel && (
+              <div
+                className="vk-node-type mb-0.5 text-[10px] font-semibold uppercase tracking-[0.08em]"
+                style={{ color: typeColor }}
+              >
+                {meta.label}
+              </div>
+            )}
             <div
               className="vk-node-title truncate text-[14px] font-semibold leading-tight"
               style={{ color: 'var(--text)' }}

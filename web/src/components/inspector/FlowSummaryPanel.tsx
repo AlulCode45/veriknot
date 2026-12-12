@@ -264,16 +264,6 @@ export function FlowSummaryPanel({
         )}
       </div>
 
-      {/* Flow Metadata */}
-      <div
-        className="flex items-center justify-between border-t pt-3 text-[12px]"
-        style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-      >
-        <span>Steps</span>
-        <span className="font-mono tabular-nums" style={{ color: 'var(--text)' }}>
-          {spec.nodes.length}
-        </span>
-      </div>
     </div>
   );
 }
