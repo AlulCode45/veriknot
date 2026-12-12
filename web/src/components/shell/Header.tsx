@@ -21,7 +21,7 @@ import {
 import { formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
 import type { RunStatus } from '../../types';
 import { useAuth } from '../auth/AuthGate';
-import { VeriKnotMark } from '../ui/VeriKnotGlyphs';
+import { StatusGlyph, VeriKnotMark } from '../ui/VeriKnotGlyphs';
 
 export type MainTab = 'editor' | 'runs' | 'settings';
 export type SaveState = 'saved' | 'unsaved' | 'saving';
@@ -112,7 +112,7 @@ export function Header({
 
   return (
     <header
-      className="flex shrink-0 items-center justify-between gap-2 border-b px-3"
+      className="vk-workspace-header flex shrink-0 items-center justify-between gap-2 border-b px-3"
       style={{
         height: 'var(--header-h)',
         background: 'var(--surface-1)',
@@ -188,7 +188,10 @@ export function Header({
       </div>
 
       {/* Center: Main Tabs */}
-      <nav aria-label="Primary workspace views" className="flex h-full flex-none items-center gap-1">
+      <nav
+        aria-label="Primary workspace views"
+        className="vk-workspace-nav flex h-full flex-none items-center gap-1"
+      >
         {(
           [
             { id: 'editor', label: 'Editor', icon: Workflow },
@@ -203,26 +206,21 @@ export function Header({
               key={t.id}
               type="button"
               onClick={() => onTabChange(t.id)}
-              className="relative flex h-full items-center gap-1.5 px-3 text-[13px] font-medium transition-colors"
+              className={`vk-workspace-tab relative flex h-full items-center gap-1.5 px-3 text-[13px] font-medium transition-colors${active ? ' is-active' : ''}`}
+              aria-current={active ? 'page' : undefined}
               style={{
                 color: active ? 'var(--text)' : 'var(--text-muted)',
               }}
             >
               <Icon className="h-3.5 w-3.5" />
               {t.label}
-              {active && (
-                <span
-                  className="absolute bottom-0 left-2 right-2 h-[2px]"
-                  style={{ background: 'var(--accent)' }}
-                />
-              )}
             </button>
           );
         })}
       </nav>
 
       {/* Right: Schedule toggle, run summary, primary run action, save, and utilities */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="vk-header-actions flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={onToggleActive}
@@ -285,6 +283,10 @@ export function Header({
               borderRadius: 'var(--radius-control)',
             }}
           >
+            <StatusGlyph
+              status={lastRunIsPassed ? 'passed' : lastRunIsSkipped ? 'degraded' : 'failed'}
+              className="h-3.5 w-3.5 shrink-0"
+            />
             <span className="truncate">
               Last run: {lastRunIsPassed ? 'Passed' : lastRunIsSkipped ? 'Skipped' : 'Failed'} · {lastRunAge}
             </span>

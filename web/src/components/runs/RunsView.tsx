@@ -317,7 +317,7 @@ export function RunsView({
     : 1;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="vk-runs-view flex flex-1 flex-col overflow-hidden">
       {metrics && (
         <div
           className="vk-metrics-bar flex flex-wrap items-center justify-between gap-3 border-b px-4 py-1.5 text-[12px]"
@@ -395,10 +395,10 @@ export function RunsView({
           </div>
         </div>
       )}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="vk-run-workspace flex flex-1 overflow-hidden">
       {/* Left Run List */}
       <div
-        className="flex w-72 shrink-0 flex-col border-r"
+        className="vk-run-history flex w-72 shrink-0 flex-col border-r"
         style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
       >
         <div
@@ -454,7 +454,7 @@ export function RunsView({
           </div>
         </div>
 
-        <div className="flex-1 space-y-0.5 overflow-y-auto p-2">
+        <div className="vk-run-history-list flex-1 space-y-1 overflow-y-auto p-2">
           {filteredRuns.map((r) => {
             const active = selectedRun?.run_id === r.id;
             const pass = r.status === 'PASSED';
@@ -463,7 +463,7 @@ export function RunsView({
                 key={r.id}
                 type="button"
                 onClick={() => onSelectRun(r.id)}
-                className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors"
+                className={`vk-run-history-item flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors${active ? ' is-selected' : ''}`}
                 style={{
                   background: active ? 'var(--accent-soft)' : 'transparent',
                   borderLeft: active ? '2px solid var(--accent)' : '2px solid transparent',
@@ -503,7 +503,7 @@ export function RunsView({
       </div>
 
       {/* Right Run Detail */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="vk-run-detail flex-1 overflow-y-auto p-4">
         {!selectedRun ? (
           <div className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
             Select a run from the list to inspect step timing, assertions, and response payloads.
@@ -512,7 +512,7 @@ export function RunsView({
           <div className="w-full space-y-3">
             {/* Run Summary Header */}
             <div
-              className="flex flex-wrap items-center justify-between gap-3 border p-3"
+              className="vk-run-summary flex flex-wrap items-center justify-between gap-3 border p-3"
               style={{
                 background: 'var(--surface-1)',
                 borderColor: 'var(--border)',

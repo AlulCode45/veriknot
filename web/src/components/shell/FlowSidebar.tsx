@@ -68,7 +68,7 @@ export function FlowSidebar({
   if (collapsed) {
     return (
       <aside
-        className="flex shrink-0 flex-col items-center justify-between border-r py-2.5"
+        className="vk-flow-sidebar flex shrink-0 flex-col items-center justify-between border-r py-2.5"
         style={{
           width: 'var(--sidebar-rail-w)',
           background: 'var(--surface-1)',
@@ -143,7 +143,7 @@ export function FlowSidebar({
 
   return (
     <aside
-      className="flex shrink-0 flex-col border-r"
+      className="vk-flow-sidebar flex shrink-0 flex-col border-r"
       style={{
         width: 'var(--sidebar-w)',
         background: 'var(--surface-1)',
@@ -151,7 +151,7 @@ export function FlowSidebar({
       }}
     >
       {/* Top Controls */}
-      <div className="space-y-2 border-b p-3" style={{ borderColor: 'var(--border)' }}>
+      <div className="vk-sidebar-header space-y-2 border-b p-3" style={{ borderColor: 'var(--border)' }}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
@@ -235,7 +235,7 @@ export function FlowSidebar({
       </div>
 
       {/* Flow List */}
-      <div className="flex-1 space-y-0.5 overflow-y-auto p-2">
+      <div className="vk-flow-list flex-1 space-y-1 overflow-y-auto p-2">
         {loading ? (
           <div className="space-y-2 p-1" aria-label="Loading flows">
             {[1, 2, 3].map((i) => (
@@ -274,7 +274,7 @@ export function FlowSidebar({
             return (
               <div
                 key={flow.id}
-                className="group relative flex items-start gap-2 px-2.5 py-2 transition-colors"
+                className={`vk-flow-entry group relative flex items-start gap-2 px-2.5 py-2 transition-colors${active ? ' is-selected' : ''}`}
                 style={{
                   background: active ? 'var(--accent-soft)' : 'transparent',
                   borderLeft: active ? '2px solid var(--accent)' : '2px solid transparent',
@@ -284,7 +284,8 @@ export function FlowSidebar({
                 <button
                   type="button"
                   onClick={() => onSelectFlow(flow)}
-                  className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                  aria-current={active ? 'page' : undefined}
+                  className="vk-flow-entry-main flex min-w-0 flex-1 items-start gap-2 text-left"
                 >
                   <span
                     className="mt-0.5"

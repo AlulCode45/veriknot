@@ -36,7 +36,7 @@ export function CanvasControls({
 }: CanvasControlsProps) {
   return (
     <div
-      className="absolute bottom-4 left-4 flex items-center gap-1 border p-1"
+      className="vk-canvas-controls absolute bottom-4 left-4 flex items-center gap-1 border p-1"
       style={{
         zIndex: 'var(--z-controls)',
         background: 'var(--surface-1)',

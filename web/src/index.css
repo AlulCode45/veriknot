@@ -22,6 +22,40 @@ body {
   overflow: hidden;
 }
 
+.vk-workspace-header {
+  position: relative;
+  box-shadow: var(--shadow-node);
+}
+
+.vk-workspace-nav {
+  height: var(--control-h-sm);
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.vk-workspace-tab {
+  min-width: 72px;
+  height: 100%;
+  border-radius: var(--radius-chip) !important;
+}
+
+.vk-workspace-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text) !important;
+}
+
+.vk-workspace-tab.is-active {
+  background: var(--surface-1);
+  box-shadow: var(--shadow-node);
+  color: var(--text) !important;
+}
+
+.vk-header-actions {
+  gap: var(--sp-2);
+}
+
 header {
   box-shadow: none;
 }
@@ -92,6 +126,222 @@ textarea::placeholder {
 
 .react-flow__node {
   font-family: var(--font-sans);
+}
+
+.vk-flow-sidebar {
+  box-shadow: 1px 0 0 var(--border);
+}
+
+.vk-flow-entry {
+  min-height: 56px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control) !important;
+}
+
+.vk-flow-entry:hover {
+  background: var(--surface-hover) !important;
+}
+
+.vk-flow-entry.is-selected {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-node);
+}
+
+.vk-flow-entry.is-selected:hover {
+  background: var(--accent-soft) !important;
+}
+
+.vk-flow-entry-main {
+  min-height: 38px;
+  align-items: flex-start;
+}
+
+.vk-flow-entry-main:focus-visible {
+  outline-offset: -2px;
+}
+
+.vk-node-card {
+  isolation: isolate;
+  overflow: visible;
+  transition:
+    box-shadow var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.vk-node-frame:hover .vk-node-card {
+  transform: translateY(-1px);
+}
+
+.vk-node-heading {
+  min-height: 44px;
+}
+
+.vk-node-icon,
+.vk-inspector-icon {
+  box-shadow: inset 0 0 0 1px currentColor;
+  opacity: 0.96;
+}
+
+.vk-node-type {
+  line-height: 1.2;
+}
+
+.vk-node-toolbar {
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-float);
+}
+
+.vk-node-toolbar button {
+  border-radius: var(--radius-chip);
+}
+
+.vk-node-toolbar button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.vk-node-picker {
+  box-shadow: var(--shadow-float);
+}
+
+.vk-node-picker-header {
+  background: var(--surface-2);
+}
+
+.vk-node-picker-option {
+  border: 1px solid transparent;
+  border-radius: var(--radius-control) !important;
+}
+
+.vk-node-picker-option:hover,
+.vk-node-picker-option.is-active {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-node);
+}
+
+.vk-canvas-controls {
+  padding: 3px;
+  box-shadow: var(--shadow-float) !important;
+}
+
+.vk-canvas-controls button {
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.vk-canvas-controls button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text) !important;
+}
+
+.vk-inspector-header {
+  min-height: 58px;
+  background: var(--surface-2);
+}
+
+.vk-inspector-tabs {
+  background: var(--surface-2) !important;
+}
+
+.vk-inspector-tabs button {
+  border-radius: var(--radius-chip) var(--radius-chip) 0 0;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.vk-inspector-tabs button:hover {
+  background: var(--surface-hover);
+  color: var(--text) !important;
+}
+
+.vk-inspector-section {
+  box-shadow: var(--shadow-node);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.vk-inspector-section[open] {
+  border-color: var(--border-strong);
+}
+
+.vk-flow-summary {
+  padding: var(--sp-4);
+}
+
+.vk-flow-summary-metrics > div {
+  position: relative;
+  overflow: hidden;
+}
+
+.vk-flow-summary-metrics > div::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--accent);
+  content: '';
+  opacity: 0.6;
+}
+
+.vk-settings-nav-item {
+  border-radius: var(--radius-control);
+}
+
+.vk-settings-card {
+  box-shadow: var(--shadow-node);
+}
+
+.vk-settings-card h3 {
+  margin-bottom: var(--sp-2);
+}
+
+.vk-canvas-stage {
+  isolation: isolate;
+  background: var(--bg-canvas);
+}
+
+.vk-canvas-summary {
+  backdrop-filter: blur(8px);
+}
+
+.vk-run-workspace {
+  min-height: 0;
+}
+
+.vk-run-history {
+  box-shadow: 1px 0 0 var(--border);
+}
+
+.vk-run-history-item {
+  border: 1px solid transparent;
+  border-radius: var(--radius-control) !important;
+}
+
+.vk-run-history-item:hover {
+  background: var(--surface-hover) !important;
+}
+
+.vk-run-history-item.is-selected {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-node);
+}
+
+.vk-run-history-item.is-selected:hover {
+  background: var(--accent-soft) !important;
+}
+
+.vk-run-summary {
+  box-shadow: var(--shadow-node);
+}
+
+.vk-public-status-header {
+  box-shadow: var(--shadow-node);
+}
+
+.vk-public-status main > div:first-child {
+  box-shadow: var(--shadow-node);
 }
 
 .react-flow__edge-path {

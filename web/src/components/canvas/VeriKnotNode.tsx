@@ -116,10 +116,10 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative select-none"
+      className="vk-node-frame relative select-none"
       style={{
-        width: 264,
-        minHeight: 104,
+        width: 280,
+        minHeight: 112,
         opacity: disabled ? 0.55 : 1,
         transition: 'box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out)',
       }}
@@ -127,7 +127,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       {/* Floating Hover / Select Toolbar */}
       {!readOnly && (hovered || selected) && (
         <div
-          className="nodrag nopan absolute -top-9 right-0 flex items-center gap-1 border px-1 py-1"
+          className="vk-node-toolbar nodrag nopan absolute -top-9 right-0 flex items-center gap-1 border px-1 py-1"
           style={{
             zIndex: 'var(--z-toolbar)',
             background: 'var(--surface-1)',
@@ -213,7 +213,7 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
       {/* Main Card Surface */}
       <div
-        className={`relative flex min-h-[96px] flex-col justify-between border px-3 py-3 ${
+        className={`vk-node-card relative flex min-h-[104px] flex-col justify-between border px-3 py-3 ${
           isRunning ? 'vk-node-running' : ''
         }`}
         style={{
@@ -288,9 +288,9 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         )}
 
         {/* Top Row: 32px Icon Tile + Title & Subtitle */}
-        <div className="flex items-start gap-2.5">
+        <div className="vk-node-heading flex items-start gap-2.5">
           <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center"
+            className="vk-node-icon flex h-8 w-8 shrink-0 items-center justify-center"
             style={{
               background: typeColorSoft,
               color: typeColor,
@@ -302,7 +302,13 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
           <div className="min-w-0 flex-1 pt-0.5">
             <div
-              className="truncate text-[14px] font-semibold leading-tight"
+              className="vk-node-type mb-0.5 text-[10px] font-semibold uppercase tracking-[0.08em]"
+              style={{ color: typeColor }}
+            >
+              {meta.label}
+            </div>
+            <div
+              className="vk-node-title truncate text-[14px] font-semibold leading-tight"
               style={{ color: 'var(--text)' }}
               title={spec.name || spec.id}
             >
@@ -498,14 +504,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
         {isFailed && runResult ? (
           <div
-            className="mt-2 flex min-w-0 items-center border-t pt-1.5 font-mono text-[11px]"
+            className="vk-node-failure mt-2 flex min-w-0 items-center border-t pt-1.5 font-mono text-[11px]"
             style={{ borderColor: 'var(--fail-soft)', color: 'var(--fail-strong)' }}
             title={failureSummary}
           >
             <span className="truncate">{failureSummary}</span>
           </div>
         ) : showFooter ? (
-          <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5">
+          <div className="vk-node-footer mt-2.5 flex items-center justify-between gap-2 pt-0.5">
             {runResult && totalRunAssertions > 0 ? (
               <span
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-medium tabular-nums"

@@ -117,11 +117,11 @@ export function PublicStatusPage() {
 
   return (
     <div
-      className="min-h-screen"
+      className="vk-public-status min-h-screen"
       style={{ background: 'var(--bg-canvas)', color: 'var(--text)' }}
     >
       <header
-        className="sticky top-0 z-10 border-b"
+        className="vk-public-status-header sticky top-0 z-10 border-b"
         style={{ background: 'var(--surface-1)', borderColor: 'var(--border)' }}
       >
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">

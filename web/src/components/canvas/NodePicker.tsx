@@ -50,7 +50,7 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
       aria-label={title}
     >
       <div
-        className="w-full max-w-md overflow-hidden border"
+        className="vk-node-picker w-full max-w-md overflow-hidden border"
         style={{
           background: 'var(--surface-1)',
           borderColor: 'var(--border-strong)',
@@ -60,7 +60,7 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center justify-between border-b px-3.5 py-2.5"
+          className="vk-node-picker-header flex items-center justify-between border-b px-3.5 py-2.5"
           style={{ borderColor: 'var(--border)' }}
         >
           <span className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
@@ -119,16 +119,29 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
         <div className="max-h-72 space-y-1 overflow-y-auto p-2">
           {filtered.map((item, idx) => {
             const selected = idx === activeIndex;
+            const typeColor =
+              item.group === 'Arrange'
+                ? 'var(--node-arrange)'
+                : item.group === 'Assert'
+                  ? 'var(--node-assert)'
+                  : 'var(--node-request)';
+            const typeColorSoft =
+              item.group === 'Arrange'
+                ? 'var(--node-arrange-soft)'
+                : item.group === 'Assert'
+                  ? 'var(--node-assert-soft)'
+                  : 'var(--node-request-soft)';
             return (
               <button
                 key={item.type}
                 type="button"
+                aria-current={selected ? 'true' : undefined}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => {
                   onSelect(item);
                   onClose();
                 }}
-                className="flex w-full items-center gap-3 px-2.5 py-2 text-left transition-colors"
+                className={`vk-node-picker-option flex w-full items-center gap-3 px-2.5 py-2 text-left transition-colors${selected ? ' is-active' : ''}`}
                 style={{
                   background: selected ? 'var(--surface-2)' : 'transparent',
                   borderRadius: 'var(--radius-control)',
@@ -137,8 +150,8 @@ export function NodePicker({ open, title = 'Add step', onSelect, onClose }: Node
                 <div
                   className="flex h-9 w-9 shrink-0 items-center justify-center"
                   style={{
-                    background: item.usesAccentTile ? 'var(--accent-soft)' : 'var(--surface-2)',
-                    color: item.usesAccentTile ? 'var(--accent)' : 'var(--text-muted)',
+                    background: typeColorSoft,
+                    color: typeColor,
                     borderRadius: 8,
                   }}
                 >

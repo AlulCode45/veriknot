@@ -54,9 +54,9 @@ export function FlowSummaryPanel({
   };
 
   return (
-    <div className="space-y-4 p-3 text-[13px]">
+    <div className="vk-flow-summary space-y-4 p-3 text-[13px]">
       {/* Flow Overview */}
-      <div className="space-y-1">
+      <div className="vk-flow-summary-heading space-y-1">
         <h2 className="text-[14px] font-semibold" style={{ color: 'var(--text)' }}>
           Flow summary
         </h2>
@@ -65,7 +65,7 @@ export function FlowSummaryPanel({
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="vk-flow-summary-metrics grid grid-cols-2 gap-2">
         <div
           className="border p-2.5"
           style={{

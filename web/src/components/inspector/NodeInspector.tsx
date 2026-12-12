@@ -271,18 +271,28 @@ export function NodeInspector({
         ];
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="vk-node-inspector flex h-full flex-col">
       {/* Inspector Header */}
       <div
-        className="flex items-center justify-between gap-2 border-b px-3.5 py-3"
+        className="vk-inspector-header flex items-center justify-between gap-2 border-b px-3.5 py-3"
         style={{ borderColor: 'var(--border)' }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center"
+            className="vk-inspector-icon flex h-8 w-8 shrink-0 items-center justify-center"
             style={{
-              background: meta.usesAccentTile ? 'var(--accent-soft)' : 'var(--surface-2)',
-              color: meta.usesAccentTile ? 'var(--accent)' : 'var(--text-muted)',
+              background:
+                meta.group === 'Arrange'
+                  ? 'var(--node-arrange-soft)'
+                  : meta.group === 'Assert'
+                    ? 'var(--node-assert-soft)'
+                    : 'var(--node-request-soft)',
+              color:
+                meta.group === 'Arrange'
+                  ? 'var(--node-arrange)'
+                  : meta.group === 'Assert'
+                    ? 'var(--node-assert)'
+                    : 'var(--node-request)',
               borderRadius: 8,
             }}
           >
@@ -359,7 +369,7 @@ export function NodeInspector({
 
       {/* Tabs */}
       <div
-        className="flex border-b px-2"
+        className="vk-inspector-tabs flex border-b px-2"
         style={{ borderColor: 'var(--border)', background: 'var(--surface-1)' }}
       >
         {tabs.map((t) => {

@@ -1103,7 +1103,7 @@ function StudioInner() {
   return (
     <VariableSuggestionsContext.Provider value={variableSuggestions}>
     <div
-      className="flex h-screen flex-col overflow-hidden"
+      className="vk-studio-shell flex h-screen flex-col overflow-hidden"
       style={{ background: 'var(--bg-canvas)', color: 'var(--text)' }}
     >
       <Header
@@ -1164,7 +1164,7 @@ function StudioInner() {
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="vk-workspace-body flex flex-1 overflow-hidden">
         <FlowSidebar
           flows={flows}
           loading={loadingFlows}
@@ -1190,8 +1190,8 @@ function StudioInner() {
 
         {activeTab === 'editor' && (
           <>
-            <main className="flex flex-1 flex-col overflow-hidden">
-              <div className="relative flex-1 overflow-hidden">
+            <main className="vk-editor-main flex flex-1 flex-col overflow-hidden">
+              <div className="vk-canvas-stage relative flex-1 overflow-hidden">
               {parsedSpec && parsedSpec.nodes.length === 0 ? (
                 /* Empty Canvas State */
                 <div className="flex h-full items-center justify-center p-6">
@@ -1331,7 +1331,7 @@ function StudioInner() {
 
               {parsedSpec && parsedSpec.nodes.length > 0 && (
                 <div
-                  className="absolute left-4 top-4 flex items-center gap-2 border px-2.5 py-1.5"
+                    className="vk-canvas-summary absolute left-4 top-4 flex items-center gap-2 border px-2.5 py-1.5"
                   style={{
                     zIndex: 'var(--z-controls)',
                     background: 'var(--surface-1)',
@@ -1415,7 +1415,7 @@ function StudioInner() {
                   rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 });
                 }
               }}
-              className={`relative flex shrink-0 overflow-hidden ${
+              className={`vk-inspector-panel relative flex shrink-0 overflow-hidden ${
                 resizingRight
                   ? ''
                   : 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none'
