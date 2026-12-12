@@ -141,7 +141,7 @@ textarea::placeholder {
 }
 
 .vk-inspector-section {
-  overflow: clip;
+  overflow: visible;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface-1);
