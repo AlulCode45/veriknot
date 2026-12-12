@@ -96,6 +96,7 @@ function StudioInner() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [rightWidth, setRightWidth] = useState(420);
+  const [resizingRight, setResizingRight] = useState(false);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [yamlModalOpen, setYamlModalOpen] = useState(false);
@@ -1002,6 +1003,7 @@ function StudioInner() {
   // Right panel drag resize
   const startResizeRight = (e: React.MouseEvent) => {
     e.preventDefault();
+    setResizingRight(true);
     const startX = e.clientX;
     const startW = rightWidth;
     const onMove = (ev: MouseEvent) => {
@@ -1011,6 +1013,7 @@ function StudioInner() {
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      setResizingRight(false);
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -1382,75 +1385,91 @@ function StudioInner() {
             </main>
 
             {/* Resizable & Collapsible Right Panel */}
-            {!rightCollapsed && (
-              <div className="relative flex shrink-0" style={{ width: rightWidth }}>
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize inspector panel"
-                  onMouseDown={startResizeRight}
-                  className="w-1 cursor-col-resize transition-colors hover:opacity-100"
-                  style={{ background: 'var(--border)' }}
-                />
-                <aside
-                  className="flex flex-1 flex-col overflow-hidden"
-                  style={{ background: 'var(--surface-1)' }}
-                >
-                  {selectedNodeSpec ? (
-                    <NodeInspector
-                      node={selectedNodeSpec}
-                      flowVars={flowVars}
-                      runResult={canvasRunOverlay?.nodes.find((n) => n.node_id === selectedNodeSpec.id)}
-                      onChange={(updated) => {
-                        if (!parsedSpec) return;
-                        updateSpec({
-                          ...parsedSpec,
-                          nodes: parsedSpec.nodes.map((n) => (n.id === updated.id ? updated : n)),
-                        });
-                      }}
-                      onExpand={() => setExpandedNodeId(selectedNodeSpec.id)}
-                      onClose={() => setSelectedNodeId(null)}
-                    />
-                  ) : (
-                    <div className="flex h-full flex-col">
-                      <div
-                        className="flex items-center justify-end border-b px-2 py-1.5"
-                        style={{ borderColor: 'var(--border)' }}
+            <div
+              aria-hidden={rightCollapsed}
+              inert={rightCollapsed}
+              onTransitionEnd={(e) => {
+                if (e.propertyName === 'width' && activeTab === 'editor') {
+                  rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 });
+                }
+              }}
+              className={`relative flex shrink-0 overflow-hidden ${
+                resizingRight
+                  ? ''
+                  : 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none'
+              }`}
+              style={{
+                width: rightCollapsed ? 0 : rightWidth,
+                opacity: rightCollapsed ? 0 : 1,
+                pointerEvents: rightCollapsed ? 'none' : 'auto',
+              }}
+            >
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize inspector panel"
+                onMouseDown={startResizeRight}
+                className="w-1 cursor-col-resize transition-colors hover:opacity-100"
+                style={{ background: 'var(--border)' }}
+              />
+              <aside
+                className="flex min-w-0 flex-1 flex-col overflow-hidden"
+                style={{ background: 'var(--surface-1)' }}
+              >
+                {selectedNodeSpec ? (
+                  <NodeInspector
+                    node={selectedNodeSpec}
+                    flowVars={flowVars}
+                    runResult={canvasRunOverlay?.nodes.find((n) => n.node_id === selectedNodeSpec.id)}
+                    onChange={(updated) => {
+                      if (!parsedSpec) return;
+                      updateSpec({
+                        ...parsedSpec,
+                        nodes: parsedSpec.nodes.map((n) => (n.id === updated.id ? updated : n)),
+                      });
+                    }}
+                    onExpand={() => setExpandedNodeId(selectedNodeSpec.id)}
+                    onClose={() => setSelectedNodeId(null)}
+                  />
+                ) : (
+                  <div className="flex h-full flex-col">
+                    <div
+                      className="flex items-center justify-end border-b px-2 py-1.5"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setRightCollapsed(true)}
+                        aria-label="Collapse right panel"
+                        title="Collapse panel"
+                        className="inline-flex h-7 w-7 items-center justify-center"
+                        style={{ color: 'var(--text-muted)' }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setRightCollapsed(true)}
-                          aria-label="Collapse right panel"
-                          title="Collapse panel"
-                          className="inline-flex h-7 w-7 items-center justify-center"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          <PanelRightClose className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <div className="flex-1 overflow-y-auto">
-                        <FlowSummaryPanel
-                          spec={parsedSpec}
-                          lastRun={runs[0] ?? null}
-                          flowVars={flowVars}
-                          onUpdateCron={(cron) => {
-                            if (!parsedSpec) return;
-                            updateSpec({
-                              ...parsedSpec,
-                              schedule: cron.trim()
-                                ? { ...parsedSpec.schedule, cron }
-                                : undefined,
-                            });
-                          }}
-                          onUpdateFlowVars={handleUpdateFlowVars}
-                          onOpenRuns={() => setActiveTab('runs')}
-                        />
-                      </div>
+                        <PanelRightClose className="h-4 w-4" />
+                      </button>
                     </div>
-                  )}
-                </aside>
-              </div>
-            )}
+                    <div className="flex-1 overflow-y-auto">
+                      <FlowSummaryPanel
+                        spec={parsedSpec}
+                        lastRun={runs[0] ?? null}
+                        flowVars={flowVars}
+                        onUpdateCron={(cron) => {
+                          if (!parsedSpec) return;
+                          updateSpec({
+                            ...parsedSpec,
+                            schedule: cron.trim()
+                              ? { ...parsedSpec.schedule, cron }
+                              : undefined,
+                          });
+                        }}
+                        onUpdateFlowVars={handleUpdateFlowVars}
+                        onOpenRuns={() => setActiveTab('runs')}
+                      />
+                    </div>
+                  </div>
+                )}
+              </aside>
+            </div>
           </>
         )}
 

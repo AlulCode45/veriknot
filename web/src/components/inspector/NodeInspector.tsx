@@ -4,7 +4,7 @@ import { ASSERTION_META, getNodeMeta, getNodeTypeLabel } from '../../lib/nodeMet
 import type { AaaRole, AssertionRule, NodeExecutionResult, NodeSpec } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 import { AssertionCard } from './AssertionCard';
-import { TemplateInput } from './TemplateInput';
+import { interpolatePreview, TemplateInput } from './TemplateInput';
 
 interface NodeInspectorProps {
   node: NodeSpec;
@@ -16,6 +16,40 @@ interface NodeInspectorProps {
 }
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
+const URL_TEMPLATE_TOKEN = /\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/g;
+
+function isValidHttpEndpoint(value: string, flowVars: Record<string, string>): boolean {
+  const raw = value.trim();
+  if (!raw) return false;
+
+  const resolved = interpolatePreview(raw, flowVars) ?? raw;
+  const templateAtStart = /^\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/.test(resolved);
+  const sanitized = resolved.replace(URL_TEMPLATE_TOKEN, 'placeholder');
+  const withoutTokens = resolved.replace(URL_TEMPLATE_TOKEN, '');
+  if (withoutTokens.includes('{{') || withoutTokens.includes('}}')) return false;
+
+  try {
+    const parsed = new URL(templateAtStart ? `https://${sanitized}` : sanitized);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function countBodyItems(body: string, mode: 'json' | 'text'): number {
+  const raw = body.trim();
+  if (!raw) return 0;
+  if (mode === 'text') return 1;
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.length;
+    if (parsed && typeof parsed === 'object') return Object.keys(parsed).length;
+    return 1;
+  } catch {
+    return 1;
+  }
+}
 
 export function NodeInspector({
   node,
@@ -186,12 +220,8 @@ export function NodeInspector({
   const method = String(node.config?.method ?? 'GET');
   const url = String(node.config?.url ?? '');
   const timeoutMs = Number(node.config?.timeout_ms ?? 15000);
-  const urlInvalid =
-    node.type === 'http_act' &&
-    url.trim().length > 0 &&
-    !url.startsWith('http://') &&
-    !url.startsWith('https://') &&
-    !url.startsWith('{{');
+  const urlInvalid = node.type === 'http_act' && !isValidHttpEndpoint(url, flowVars);
+  const requestBodyCount = countBodyItems(bodyDraft, bodyMode);
 
   const varsObj =
     node.config?.vars && typeof node.config.vars === 'object'
@@ -479,12 +509,14 @@ export function NodeInspector({
                       key={m}
                       type="button"
                       onClick={() => updateConfig({ method: m })}
-                      className="py-1 font-mono text-[11px] font-semibold transition-colors"
+                      className="w-full border py-1.5 font-mono text-[11px] font-semibold transition-colors"
                       style={{
-                        background: active ? 'var(--surface-1)' : 'transparent',
-                        color: active ? 'var(--accent)' : 'var(--text-muted)',
+                        background: active ? `var(--method-${m.toLowerCase()}-soft)` : 'transparent',
+                        borderColor: active
+                          ? `var(--method-${m.toLowerCase()})`
+                          : 'transparent',
+                        color: active ? `var(--method-${m.toLowerCase()})` : 'var(--text-muted)',
                         borderRadius: 'var(--radius-chip)',
-                        boxShadow: active ? 'var(--shadow-node)' : 'none',
                       }}
                     >
                       {m}
@@ -505,21 +537,22 @@ export function NodeInspector({
                 placeholder="https://api.example.com/v1/health"
                 ariaLabel="Endpoint URL"
                 invalid={urlInvalid}
+                highlightInline
               />
               {urlInvalid && (
                 <div className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--fail-strong)' }}>
                   <AlertCircle className="h-3.5 w-3.5" />
-                  URL must start with http://, https://, or a {'{{variable}}'}
+                  {url.trim() ? 'Enter a valid HTTP or HTTPS URL.' : 'Endpoint URL is required.'}
                 </div>
               )}
             </div>
 
             <details className="vk-inspector-section" open={headerEntries.length > 0}>
               <summary>
-                <span>Headers</span>
-                <span className="vk-inspector-section-meta">
-                  {headerEntries.length === 0 ? 'Optional' : `${headerEntries.length} configured`}
-                </span>
+                <span>Headers · {headerEntries.length}</span>
+                {headerEntries.length === 0 && (
+                  <span className="vk-inspector-section-meta">Optional</span>
+                )}
               </summary>
               <div className="vk-inspector-section-content">
                 <div className="flex justify-end">
@@ -592,7 +625,7 @@ export function NodeInspector({
 
             <details className="vk-inspector-section" open={bodyDraft.length > 0}>
               <summary>
-                <span>Request body</span>
+                <span>Request body · {requestBodyCount}</span>
                 <span className="vk-inspector-section-meta">
                   {bodyDraft.length > 0 ? (bodyMode === 'json' ? 'JSON' : 'Text') : 'Optional'}
                 </span>
@@ -1282,7 +1315,7 @@ export function NodeInspector({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  Headers
+                  Headers · {headerEntries.length}
                 </span>
                 <button
                   type="button"
@@ -3086,7 +3119,7 @@ export function NodeInspector({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                  Headers
+                  Headers · {headerEntries.length}
                 </span>
                 <button
                   type="button"

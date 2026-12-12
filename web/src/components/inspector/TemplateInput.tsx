@@ -14,6 +14,7 @@ interface TemplateInputProps {
   invalid?: boolean;
   multiline?: boolean;
   rows?: number;
+  highlightInline?: boolean;
 }
 
 const TOKEN_RE = /(\{\{\s*[a-zA-Z0-9_.-]+\s*\}\})/g;
@@ -41,6 +42,7 @@ export function TemplateInput({
   invalid = false,
   multiline = false,
   rows = 4,
+  highlightInline = false,
 }: TemplateInputProps) {
   const ctxSuggestions = useVariableSuggestions();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -48,6 +50,7 @@ export function TemplateInput({
   const [activeIndex, setActiveIndex] = useState(0);
   const [replaceRange, setReplaceRange] = useState<[number, number] | null>(null);
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const highlightRef = useRef<HTMLDivElement | null>(null);
 
   const suggestions = useMemo<VariableSuggestion[]>(() => {
     const merged = [...ctxSuggestions];
@@ -74,6 +77,7 @@ export function TemplateInput({
   }, [query, suggestions]);
 
   const hasTokens = value.includes('{{');
+  const inlineHighlight = highlightInline && !multiline;
   const preview = useMemo(() => interpolatePreview(value, flowVars), [value, flowVars]);
   const parts = useMemo(() => (hasTokens ? value.split(TOKEN_RE) : []), [hasTokens, value]);
 
@@ -149,6 +153,33 @@ export function TemplateInput({
   return (
     <div className="relative space-y-1.5">
       <div className="relative">
+        {inlineHighlight && value && (
+          <div
+            ref={highlightRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 right-8 flex items-center overflow-hidden pl-2.5 font-mono text-[12px]"
+            style={{ color: 'var(--text)' }}
+          >
+            <span className="whitespace-pre">
+              {(hasTokens ? parts : [value]).map((part, idx) =>
+                part.startsWith('{{') && part.endsWith('}}') ? (
+                  <span
+                    key={idx}
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      borderRadius: 'var(--radius-chip)',
+                    }}
+                  >
+                    {part}
+                  </span>
+                ) : (
+                  <span key={idx}>{part}</span>
+                )
+              )}
+            </span>
+          </div>
+        )}
         {multiline ? (
           <textarea
             ref={(node) => {
@@ -185,16 +216,24 @@ export function TemplateInput({
               onChange(e.target.value);
               detectTrigger(e.target.value, e.target.selectionStart);
             }}
+            onScroll={(e) => {
+              if (inlineHighlight && highlightRef.current) {
+                highlightRef.current.scrollLeft = e.currentTarget.scrollLeft;
+              }
+            }}
             onKeyDown={handleKeyDown}
             onBlur={() => setTimeout(() => setMenuOpen(false), 120)}
             placeholder={placeholder}
             spellCheck={false}
-            className="w-full border pl-2.5 pr-8 font-mono text-[12px]"
+            className={`w-full border pl-2.5 pr-8 font-mono text-[12px] ${
+              inlineHighlight ? 'text-transparent' : ''
+            }`}
             style={{
               height: 'var(--control-h)',
               background: 'var(--surface-2)',
               borderColor: invalid ? 'var(--fail)' : 'var(--border)',
-              color: 'var(--text)',
+              color: inlineHighlight ? 'transparent' : 'var(--text)',
+              caretColor: 'var(--text)',
               borderRadius: 'var(--radius-control)',
             }}
           />
@@ -283,7 +322,7 @@ export function TemplateInput({
         )}
       </div>
 
-      {hasTokens && (
+      {hasTokens && !inlineHighlight && (
         <div
           className="flex flex-wrap items-center gap-0.5 break-all border px-2 py-1 font-mono text-[11px]"
           style={{
@@ -314,8 +353,11 @@ export function TemplateInput({
       )}
 
       {preview && (
-        <div className="truncate font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          Preview: <span style={{ color: 'var(--text)' }}>{preview}</span>
+        <div
+          className={`truncate font-mono ${inlineHighlight ? 'text-[10px]' : 'text-[11px]'}`}
+          style={{ color: inlineHighlight ? 'var(--text-faint)' : 'var(--text-muted)' }}
+        >
+          Preview: <span style={{ color: inlineHighlight ? 'var(--text-muted)' : 'var(--text)' }}>{preview}</span>
         </div>
       )}
     </div>
