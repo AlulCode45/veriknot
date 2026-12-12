@@ -2,10 +2,12 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
   GripVertical,
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { useState } from 'react';
 import { ASSERTION_META } from '../../lib/nodeMeta';
 import type { AssertionOutcome, AssertionRule } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -55,6 +57,28 @@ export function AssertionCard({
 }: AssertionCardProps) {
   const meta = ASSERTION_META[rule.type] ?? { label: rule.type, description: '' };
   const opOptions = OPERATOR_OPTIONS[rule.type];
+  const [expanded, setExpanded] = useState(true);
+
+  const ruleSummary =
+    rule.type === 'regex'
+      ? rule.pattern || 'Pattern not set'
+      : rule.type === 'jsonpath'
+      ? `${rule.expr || 'Expression not set'} ${
+          rule.operator ?? 'equals'
+        } ${rule.expect === undefined ? 'Expected value not set' : String(rule.expect)}`
+      : rule.type === 'header'
+      ? `${rule.target?.replace(/^header\./, '') || 'Header'} ${rule.operator ?? 'exists'}${
+          rule.expect === undefined ? '' : ` ${String(rule.expect)}`
+        }`
+      : rule.type === 'rhai'
+      ? rule.expr || 'Expression not set'
+      : rule.type === 'json_schema'
+      ? 'Schema validation'
+      : rule.operator === 'exists'
+      ? `${rule.target ?? meta.label} exists`
+      : `${rule.operator ?? 'equals'} ${
+          rule.expect === undefined ? 'Expected value not set' : String(rule.expect)
+        }`;
 
   let regexErr: string | null = null;
   if (rule.type === 'regex' && rule.pattern) {
@@ -82,12 +106,30 @@ export function AssertionCard({
     >
       {/* Card Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          aria-controls={`vk-assertion-fields-${index}`}
+          className="vk-inspector-toggle flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+              expanded ? '' : '-rotate-90'
+            }`}
+            style={{ color: 'var(--text-faint)' }}
+          />
           <GripVertical className="h-3.5 w-3.5" style={{ color: 'var(--text-faint)' }} />
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
+          <span className="shrink-0 text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
             {meta.label}
           </span>
-        </div>
+          <span
+            className="vk-inspector-section-meta truncate"
+            title={ruleSummary}
+          >
+            {ruleSummary}
+          </span>
+        </button>
 
         <div className="flex items-center gap-0.5">
           <button
@@ -122,6 +164,11 @@ export function AssertionCard({
         </div>
       </div>
 
+      <div
+        id={`vk-assertion-fields-${index}`}
+        className="space-y-2"
+        hidden={!expanded}
+      >
       {/* Type-specific Fields */}
       {rule.type === 'jsonpath' && (
         <input
@@ -291,6 +338,7 @@ export function AssertionCard({
           </span>
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -369,7 +369,16 @@ export function NodeInspector({
       {/* Body */}
       <div className="vk-inspector-body flex-1 space-y-5 overflow-y-auto p-4">
         {tab === 'arrange' && (
-          <div className="space-y-2.5">
+          <details className="vk-inspector-section" open>
+            <summary>
+              <span>Flow variables</span>
+              <span className="vk-inspector-section-meta">
+                {varEntries.length === 0
+                  ? 'None configured'
+                  : `${varEntries.length} configured`}
+              </span>
+            </summary>
+            <div className="vk-inspector-section-content">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
                 Variables
@@ -440,9 +449,19 @@ export function NodeInspector({
                 </button>
               </div>
             ))}
-          </div>
+            </div>
+          </details>
         )}
 
+        {tab === 'request' && (
+          <details className="vk-inspector-section" open>
+            <summary>
+              <span>Step configuration</span>
+              <span className="vk-inspector-section-meta">
+                {getNodeTypeLabel(node.type, node.aaa_role)}
+              </span>
+            </summary>
+            <div className="vk-inspector-section-content">
         {tab === 'request' && node.type === 'http_act' && (
           <>
             <div className="space-y-1.5">
@@ -4256,6 +4275,9 @@ export function NodeInspector({
             </label>
           </div>
         )}
+            </div>
+          </details>
+        )}
 
         {tab === 'assert' && (
           <div className="space-y-3">
@@ -4338,67 +4360,85 @@ export function NodeInspector({
         )}
 
         {tab === 'settings' && (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-                Step role
-              </span>
-              <CustomSelect
-                value={node.aaa_role ?? 'act_assert'}
-                onChange={(val) => onChange({ ...node, aaa_role: val as AaaRole })}
-                ariaLabel="AAA step role"
-                options={[
-                  { value: 'arrange', label: 'Arrange' },
-                  { value: 'act', label: 'Request' },
-                  { value: 'assert', label: 'Assert' },
-                  { value: 'arrange_act', label: 'Arrange + Request' },
-                  { value: 'act_assert', label: 'HTTP Request + Assert' },
-                ]}
-              />
-            </div>
-
-            {node.type === 'http_act' && (
-              <>
+          <div className="space-y-3">
+            <details className="vk-inspector-section" open>
+              <summary>
+                <span>Step behavior</span>
+                <span className="vk-inspector-section-meta">
+                  {node.type === 'http_act' ? 'Role and HTTP options' : 'Role'}
+                </span>
+              </summary>
+              <div className="vk-inspector-section-content">
                 <div className="space-y-1.5">
-                  <label
-                    htmlFor="vk-node-timeout"
-                    className="text-[12px] font-semibold"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    Timeout (ms)
-                  </label>
-                  <input
-                    id="vk-node-timeout"
-                    type="number"
-                    min={100}
-                    step={100}
-                    value={timeoutMs}
-                    onChange={(e) => updateConfig({ timeout_ms: Number(e.target.value) || 15000 })}
-                    className="w-full border px-2.5 font-mono text-[12px] tabular-nums"
-                    style={{
-                      height: 'var(--control-h)',
-                      background: 'var(--surface-2)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--text)',
-                      borderRadius: 'var(--radius-control)',
-                    }}
+                  <span className="text-[12px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    Step role
+                  </span>
+                  <CustomSelect
+                    value={node.aaa_role ?? 'act_assert'}
+                    onChange={(val) => onChange({ ...node, aaa_role: val as AaaRole })}
+                    ariaLabel="AAA step role"
+                    options={[
+                      { value: 'arrange', label: 'Arrange' },
+                      { value: 'act', label: 'Request' },
+                      { value: 'assert', label: 'Assert' },
+                      { value: 'arrange_act', label: 'Arrange + Request' },
+                      { value: 'act_assert', label: 'HTTP Request + Assert' },
+                    ]}
                   />
                 </div>
 
-                <label className="flex items-center justify-between text-[12px]">
-                  <span style={{ color: 'var(--text)' }}>Follow redirects</span>
-                  <input
-                    type="checkbox"
-                    checked={node.config?.follow_redirects !== false}
-                    onChange={(e) => updateConfig({ follow_redirects: e.target.checked })}
-                  />
-                </label>
-              </>
-            )}
+                {node.type === 'http_act' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="vk-node-timeout"
+                        className="text-[12px] font-semibold"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Timeout (ms)
+                      </label>
+                      <input
+                        id="vk-node-timeout"
+                        type="number"
+                        min={100}
+                        step={100}
+                        value={timeoutMs}
+                        onChange={(e) => updateConfig({ timeout_ms: Number(e.target.value) || 15000 })}
+                        className="w-full border px-2.5 font-mono text-[12px] tabular-nums"
+                        style={{
+                          height: 'var(--control-h)',
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--text)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      />
+                    </div>
 
-            <div className="border-t pt-3 text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--text-faint)' }}>
-              Internal ID: <code className="font-mono">{node.id}</code>
-            </div>
+                    <label className="flex items-center justify-between text-[12px]">
+                      <span style={{ color: 'var(--text)' }}>Follow redirects</span>
+                      <input
+                        type="checkbox"
+                        checked={node.config?.follow_redirects !== false}
+                        onChange={(e) => updateConfig({ follow_redirects: e.target.checked })}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            </details>
+
+            <details className="vk-inspector-section">
+              <summary>
+                <span>Node metadata</span>
+                <span className="vk-inspector-section-meta">Read-only</span>
+              </summary>
+              <div className="vk-inspector-section-content">
+                <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                  Internal ID: <code className="font-mono">{node.id}</code>
+                </div>
+              </div>
+            </details>
           </div>
         )}
       </div>

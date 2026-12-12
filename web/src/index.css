@@ -160,6 +160,18 @@ textarea::placeholder {
   display: none;
 }
 
+.vk-inspector-section > summary:focus-visible,
+.vk-inspector-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.vk-inspector-toggle {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 .vk-inspector-section > summary::after {
   width: 7px;
   height: 7px;
