@@ -12,14 +12,17 @@ import {
   Sun,
   XCircle,
 } from 'lucide-react';
-import { humanizeCron } from '../../lib/cronHuman';
-import type { RunStatus, StoredFlow } from '../../types';
+import { formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
+import type { RunStatus, StoredFlow, StoredRunSummary } from '../../types';
 
 interface FlowSidebarProps {
   flows: StoredFlow[];
   loading: boolean;
   selectedFlowId: string | null;
-  lastStatusByFlow: Record<string, RunStatus>;
+  lastRunByFlow: Record<
+    string,
+    Pick<StoredRunSummary, 'status' | 'duration_ms' | 'finished_at'>
+  >;
   collapsed: boolean;
   theme: 'light' | 'dark';
   onToggleCollapse: () => void;
@@ -34,7 +37,7 @@ export function FlowSidebar({
   flows,
   loading,
   selectedFlowId,
-  lastStatusByFlow,
+  lastRunByFlow,
   collapsed,
   theme,
   onToggleCollapse,
@@ -255,7 +258,21 @@ export function FlowSidebar({
         ) : (
           filtered.map((flow) => {
             const active = selectedFlowId === flow.id;
-            const status = lastStatusByFlow[flow.id];
+            const lastRun = lastRunByFlow[flow.id];
+            const status = lastRun?.status;
+            const statusLabel =
+              status === 'PASSED'
+                ? 'Passed'
+                : status === 'FAILED'
+                ? 'Failed'
+                : status === 'ERROR'
+                ? 'Error'
+                : status === 'SKIPPED'
+                ? 'Skipped'
+                : 'No run result cached';
+            const statusTooltip = lastRun
+              ? `Last run: ${statusLabel} · ${lastRun.duration_ms}ms · ${formatRelativeTime(lastRun.finished_at)}`
+              : statusLabel;
             return (
               <div
                 key={flow.id}
@@ -271,7 +288,14 @@ export function FlowSidebar({
                   onClick={() => onSelectFlow(flow)}
                   className="flex min-w-0 flex-1 items-start gap-2 text-left"
                 >
-                  <span className="mt-0.5">{renderStatusIcon(status)}</span>
+                  <span
+                    className="mt-0.5"
+                    role="img"
+                    aria-label={statusTooltip}
+                    title={statusTooltip}
+                  >
+                    {renderStatusIcon(status)}
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div
                       className="truncate text-[13px] font-medium"

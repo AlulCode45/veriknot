@@ -57,7 +57,6 @@ import type {
   FlowRunResult,
   FlowSpec,
   NodeSpec,
-  RunStatus,
   StoredEnvironment,
   StoredFlow,
   StoredRunSummary,
@@ -148,7 +147,9 @@ function StudioInner() {
     setConsoleLogs((prev) => [...prev, ...entries].slice(-300));
   }, []);
 
-  const [lastStatusByFlow, setLastStatusByFlow] = useState<Record<string, RunStatus>>({});
+  const [lastRunByFlow, setLastRunByFlow] = useState<
+    Record<string, Pick<StoredRunSummary, 'status' | 'duration_ms' | 'finished_at'>>
+  >({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<VeriKnotFlowNode>([]);
@@ -343,9 +344,22 @@ function StudioInner() {
     try {
       const list = await api.listRuns(flowId, 30);
       setRuns(list);
-      if (list[0]) {
-        setLastStatusByFlow((prev) => ({ ...prev, [flowId]: list[0].status }));
-      }
+      setLastRunByFlow((prev) => {
+        const latestRun = list[0];
+        if (latestRun) {
+          return {
+            ...prev,
+            [flowId]: {
+              status: latestRun.status,
+              duration_ms: latestRun.duration_ms,
+              finished_at: latestRun.finished_at,
+            },
+          };
+        }
+        const next = { ...prev };
+        delete next[flowId];
+        return next;
+      });
     } catch (err) {
       setRunsError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -805,7 +819,14 @@ function StudioInner() {
         setRunningNodeId(null);
         setCanvasRunOverlay(res);
         setSelectedRun(res);
-        setLastStatusByFlow((prev) => ({ ...prev, [targetId]: res.status }));
+        setLastRunByFlow((prev) => ({
+          ...prev,
+          [targetId]: {
+            status: res.status,
+            duration_ms: res.duration_ms,
+            finished_at: res.finished_at,
+          },
+        }));
         if (selectedFlowId === targetId) {
           await loadRunsForFlow(targetId);
         }
@@ -1147,7 +1168,7 @@ function StudioInner() {
           flows={flows}
           loading={loadingFlows}
           selectedFlowId={selectedFlowId}
-          lastStatusByFlow={lastStatusByFlow}
+          lastRunByFlow={lastRunByFlow}
           collapsed={sidebarCollapsed}
           theme={theme}
           onToggleCollapse={() => setSidebarCollapsed((v) => !v)}

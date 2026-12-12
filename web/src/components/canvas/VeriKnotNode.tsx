@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
+  AlertCircle,
   Check,
   Copy,
   Infinity,
@@ -65,6 +66,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const typeColorSoft = `var(--node-${meta.group.toLowerCase()}-soft)`;
   const disabled = Boolean(spec.config?.disabled);
   const status = runResult?.status;
+  const isFailed = status === 'FAILED' || status === 'ERROR';
+  const failedAssertion = runResult?.assertions.find((assertion) => !assertion.passed);
+  const failureSummary = failedAssertion
+    ? `Expected ${failedAssertion.expected}, got ${failedAssertion.actual}`
+    : runResult?.error?.replace(/\s+/g, ' ').trim() ||
+      (runResult?.output?.status_code != null
+        ? `Request failed with HTTP ${runResult.output.status_code}`
+        : 'Execution failed');
 
   const assertionsCount = spec.assertions?.length ?? 0;
   const passedAssertions = runResult
@@ -72,7 +81,10 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     : 0;
   const totalRunAssertions = runResult?.assertions.length ?? 0;
 
-  const showFooter = assertionsCount > 0 || (runResult !== undefined && totalRunAssertions > 0) || runResult !== undefined;
+  const showFooter =
+    assertionsCount > 0 ||
+    (runResult !== undefined && totalRunAssertions > 0) ||
+    runResult !== undefined;
 
   const method = String(spec.config?.method ?? 'GET');
   const methodTone = HTTP_METHOD_TONES[method.toUpperCase()] ?? HTTP_METHOD_TONES.GET;
@@ -82,14 +94,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       ? Object.keys(spec.config.vars as Record<string, unknown>).length
       : 0;
 
-  const borderColor = selected
-    ? 'var(--border-strong)'
+  const borderColor = isFailed
+    ? 'var(--fail)'
     : isRunning
     ? 'var(--accent)'
     : status === 'PASSED'
     ? 'var(--pass)'
-    : status === 'FAILED' || status === 'ERROR'
-    ? 'var(--fail)'
+    : selected
+    ? 'var(--border-strong)'
     : 'var(--border)';
 
   const ringShadow = selected
@@ -203,11 +215,13 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
 
       {/* Main Card Surface */}
       <div
-        className="relative flex min-h-[96px] flex-col justify-between border px-3 py-3"
+        className={`relative flex min-h-[96px] flex-col justify-between border px-3 py-3 ${
+          isRunning ? 'vk-node-running' : ''
+        }`}
         style={{
           background: 'var(--surface-1)',
           borderColor,
-          borderWidth: selected || status ? 1.5 : 1,
+          borderWidth: isFailed ? 2 : selected || status ? 1.5 : 1,
           borderRadius: 'var(--radius-node)',
           boxShadow: ringShadow,
         }}
@@ -215,36 +229,63 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
         <span
           aria-hidden="true"
           className="absolute inset-y-0 left-0 w-[3px] rounded-l"
-          style={{ background: typeColor }}
+          style={{ background: isFailed ? 'var(--fail)' : typeColor }}
         />
 
         {/* Top-Right Status Badge (hidden when idle) */}
         {(isRunning || status) && (
           <div
-            aria-label={isRunning ? 'Running' : status}
-            title={isRunning ? 'Running' : status}
-            className="absolute -right-2 -top-2 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2"
-            style={{
-              borderColor: 'var(--surface-1)',
-              background: isRunning
-                ? 'var(--accent)'
-                : status === 'PASSED'
-                ? 'var(--pass)'
-                : status === 'FAILED' || status === 'ERROR'
-                ? 'var(--fail)'
-                : 'var(--text-faint)',
-              color: 'var(--port-icon)',
-            }}
+            className="absolute -right-2 -top-2 z-10 flex items-center gap-1"
           >
-            {isRunning ? (
-              <Loader2 className="vk-spin h-2.5 w-2.5" />
-            ) : status === 'PASSED' ? (
-              <Check className="h-2.5 w-2.5" strokeWidth={3} />
-            ) : status === 'FAILED' || status === 'ERROR' ? (
-              <X className="h-2.5 w-2.5" strokeWidth={3} />
-            ) : (
-              <Minus className="h-2.5 w-2.5" strokeWidth={3} />
+            {status === 'PASSED' && !isRunning && runResult && (
+              <span
+                className="border px-1 font-mono text-[10px] leading-[14px] tabular-nums"
+                title={`Completed in ${runResult.duration_ms}ms`}
+                style={{
+                  background: 'var(--surface-1)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text-muted)',
+                  borderRadius: 'var(--radius-chip)',
+                }}
+              >
+                {runResult.duration_ms}ms
+              </span>
             )}
+            <span
+              role="img"
+              aria-label={
+                isRunning
+                  ? 'Running'
+                  : status === 'PASSED'
+                  ? 'Passed'
+                  : isFailed
+                  ? 'Failed'
+                  : 'Skipped'
+              }
+              title={isRunning ? 'Running' : status}
+              className="flex h-[18px] w-[18px] items-center justify-center rounded-full border-2"
+              style={{
+                borderColor: 'var(--surface-1)',
+                background: isRunning
+                  ? 'var(--accent)'
+                  : status === 'PASSED'
+                  ? 'var(--pass)'
+                  : isFailed
+                  ? 'var(--fail)'
+                  : 'var(--text-faint)',
+                color: 'var(--port-icon)',
+              }}
+            >
+              {isRunning ? (
+                <Loader2 className="vk-spin h-2.5 w-2.5" />
+              ) : status === 'PASSED' ? (
+                <Check className="h-2.5 w-2.5" strokeWidth={3} />
+              ) : isFailed ? (
+                <AlertCircle className="h-3 w-3" strokeWidth={3} />
+              ) : (
+                <Minus className="h-2.5 w-2.5" strokeWidth={3} />
+              )}
+            </span>
           </div>
         )}
 
@@ -457,8 +498,15 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           </div>
         </div>
 
-        {/* Optional Footer Chip (only when meaningful content exists) */}
-        {showFooter && (
+        {isFailed && runResult ? (
+          <div
+            className="mt-2 flex min-w-0 items-center border-t pt-1.5 font-mono text-[11px]"
+            style={{ borderColor: 'var(--fail-soft)', color: 'var(--fail-strong)' }}
+            title={failureSummary}
+          >
+            <span className="truncate">{failureSummary}</span>
+          </div>
+        ) : showFooter ? (
           <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5">
             {runResult && totalRunAssertions > 0 ? (
               <span
@@ -492,16 +540,16 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               <span />
             )}
 
-            {runResult && (
+            {runResult && status !== 'PASSED' && (
               <span
                 className="font-mono text-[12px] tabular-nums"
                 style={{ color: 'var(--text-muted)' }}
               >
-                {runResult.duration_ms} ms
+                {runResult.duration_ms}ms
               </span>
             )}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* Input Handle (Left, aligned center) */}

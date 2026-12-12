@@ -436,6 +436,20 @@ textarea.vk-mono {
   animation: vk-spin 0.9s linear infinite;
 }
 
+@keyframes vk-node-running-border {
+  0%,
+  100% {
+    border-color: var(--accent);
+  }
+  50% {
+    border-color: var(--accent-hover);
+  }
+}
+
+.vk-node-running {
+  animation: vk-node-running-border 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
