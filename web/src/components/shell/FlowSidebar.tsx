@@ -95,10 +95,10 @@ export function FlowSidebar({
             onClick={onNewFlow}
             aria-label="New flow"
             title="New flow"
-            className="inline-flex h-8 w-8 items-center justify-center"
+            className="vk-ghost-button inline-flex h-8 w-8 items-center justify-center border border-transparent"
             style={{
-              background: 'var(--accent)',
-              color: 'var(--accent-fg)',
+              background: 'transparent',
+              color: 'var(--text-muted)',
               borderRadius: 'var(--radius-control)',
             }}
           >
@@ -173,10 +173,10 @@ export function FlowSidebar({
               onClick={onNewFlow}
               aria-label="New flow"
               title="Create flow"
-              className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[12px] font-medium transition-colors"
+              className="vk-ghost-button inline-flex items-center gap-1 whitespace-nowrap border border-transparent px-2 py-1 text-[12px] font-medium transition-colors"
               style={{
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
+                background: 'transparent',
+                color: 'var(--text-muted)',
                 borderRadius: 'var(--radius-control)',
               }}
             >

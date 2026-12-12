@@ -338,6 +338,7 @@ function StudioInner() {
   const loadRunsForFlow = useCallback(async (flowId: string) => {
     setLoadingRuns(true);
     setRunsError(null);
+    setRuns([]);
     try {
       const list = await api.listRuns(flowId, 30);
       setRuns(list);
@@ -350,6 +351,14 @@ function StudioInner() {
       setLoadingRuns(false);
     }
   }, []);
+
+  const lastRunForHeader = useMemo(() => {
+    if (!selectedFlowId || loadingRuns) return null;
+    const latestRun = runs.find((run) => run.flow_id === selectedFlowId);
+    return latestRun
+      ? { status: latestRun.status, finishedAt: latestRun.finished_at }
+      : null;
+  }, [loadingRuns, runs, selectedFlowId]);
 
   const selectStoredFlow = useCallback(
     (flow: StoredFlow, skipGuard = false) => {
@@ -754,6 +763,7 @@ function StudioInner() {
 
   const handleRun = useCallback(
     async (flowIdOverride?: string) => {
+      if (running) return;
       const targetId = flowIdOverride ?? selectedFlowId ?? parsedSpec?.id;
       if (!targetId) {
         pushToast('error', 'Fix YAML errors before running.');
@@ -768,6 +778,7 @@ function StudioInner() {
       setRunningNodeId(null);
       setViewingHistoricalRun(false);
       setConsoleOpen(true);
+      pushToast('info', 'Run started');
       appendConsoleLogs([
         makeConsoleEntry(
           'info',
@@ -884,7 +895,7 @@ function StudioInner() {
         setRunning(false);
       }
     },
-    [appendConsoleLogs, edges, loadRunsForFlow, nodes, parsedSpec, pushToast, saveState, selectedFlowId, yamlText]
+    [appendConsoleLogs, edges, loadRunsForFlow, nodes, parsedSpec, pushToast, running, saveState, selectedFlowId, yamlText]
   );
 
   const handleDeleteCurrentFlow = async () => {
@@ -942,7 +953,7 @@ function StudioInner() {
       }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSave();
+        if (saveState === 'unsaved' && yamlText !== savedYamlSnapshot) void handleSave();
         return;
       }
       if (mod && e.key === 'Enter') {
@@ -982,7 +993,10 @@ function StudioInner() {
     handleRun,
     handleSave,
     handleUndo,
+    saveState,
+    savedYamlSnapshot,
     selectedNodeId,
+    yamlText,
   ]);
 
   // Right panel drag resize
@@ -1073,6 +1087,9 @@ function StudioInner() {
         activeTab={activeTab}
         scheduleActive={scheduleActive}
         saveState={saveState}
+        running={running}
+        canRun={Boolean(parsedSpec && parsedSpec.nodes.length > 0 && !parseError && !viewingHistoricalRun)}
+        lastRun={lastRunForHeader}
         canDelete={Boolean(selectedFlowId)}
         onRenameFlow={(nextName) => {
           if (parsedSpec) updateSpec({ ...parsedSpec, name: nextName });
@@ -1083,6 +1100,7 @@ function StudioInner() {
           setScheduleActive(next);
           if (selectedFlowId) void handleSave(next);
         }}
+        onRun={() => void handleRun()}
         onSave={() => void handleSave()}
         onOpenPalette={() => setPaletteOpen(true)}
         onEditYaml={() => setYamlModalOpen(true)}
@@ -1173,10 +1191,10 @@ function StudioInner() {
                     <button
                       type="button"
                       onClick={() => setPickerTarget({ kind: 'canvas' })}
-                      className="inline-flex h-10 items-center gap-2 px-5 text-[13px] font-semibold"
+                      className="vk-ghost-button inline-flex h-10 items-center gap-2 border border-transparent px-5 text-[13px] font-semibold"
                       style={{
-                        background: 'var(--accent)',
-                        color: 'var(--accent-fg)',
+                        background: 'transparent',
+                        color: 'var(--text-muted)',
                         borderRadius: 'var(--radius-control)',
                       }}
                     >
@@ -1314,10 +1332,7 @@ function StudioInner() {
               <CanvasControls
                 locked={canvasLocked}
                 showMinimap={showMinimap}
-                running={running}
-                canRun={Boolean(parsedSpec && parsedSpec.nodes.length > 0)}
                 readOnly={viewingHistoricalRun}
-                lastRunBanner={canvasRunOverlay}
                 onZoomIn={() => rf.zoomIn()}
                 onZoomOut={() => rf.zoomOut()}
                 onFitView={() => rf.fitView({ padding: 0.3, minZoom: 0.25, maxZoom: 1.1 })}
@@ -1325,13 +1340,6 @@ function StudioInner() {
                 onToggleLock={() => setCanvasLocked((v) => !v)}
                 onToggleMinimap={() => setShowMinimap((v) => !v)}
                 onOpenPicker={() => setPickerTarget({ kind: 'canvas' })}
-                onRunFlow={() => void handleRun()}
-                onViewRunResult={() => {
-                  if (canvasRunOverlay) {
-                    setSelectedRun(canvasRunOverlay);
-                    setActiveTab('runs');
-                  }
-                }}
               />
 
               {rightCollapsed && (

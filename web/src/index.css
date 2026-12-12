@@ -75,6 +75,11 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.vk-ghost-button:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  color: var(--text) !important;
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--text-faint);
