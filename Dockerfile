@@ -20,10 +20,14 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /data
+    && groupadd --system veriknot \
+    && useradd --system --gid veriknot --home-dir /data --shell /usr/sbin/nologin veriknot \
+    && mkdir -p /data \
+    && chown -R veriknot:veriknot /data
 
 COPY --from=rust-builder /app/target/release/veriknot /usr/local/bin/veriknot
 
+USER veriknot
 VOLUME ["/data"]
 EXPOSE 8080
 
