@@ -6,6 +6,7 @@ import { CustomSelect } from '../ui/CustomSelect';
 import { AlertsSection } from './AlertsSection';
 import { AuditLogSection } from './AuditLogSection';
 import { EnvironmentsSection } from './EnvironmentsSection';
+import { HeartbeatsSection } from './HeartbeatsSection';
 import { IncidentsStatusSection } from './IncidentsStatusSection';
 
 interface SettingsViewProps {
@@ -26,7 +27,7 @@ export function SettingsView({
   onToast,
 }: SettingsViewProps) {
   const [section, setSection] = useState<
-    'general' | 'environments' | 'alerts' | 'incidents' | 'audit'
+    'general' | 'environments' | 'alerts' | 'heartbeats' | 'incidents' | 'audit'
   >('general');
   const [traceTpl, setTraceTpl] = useState('');
   const [savingObs, setSavingObs] = useState(false);
@@ -69,6 +70,7 @@ export function SettingsView({
     general: 'Flow & schedule',
     environments: 'Environments & secrets',
     alerts: 'Alert channels',
+    heartbeats: 'Passive heartbeats',
     incidents: 'Incidents & status',
     audit: 'Audit log',
   } as const;
@@ -76,6 +78,7 @@ export function SettingsView({
     general: 'Configure flow identity, execution schedule, retries, and tracing.',
     environments: 'Manage runtime variables and secrets by deployment environment.',
     alerts: 'Route failure notifications and configure alert thresholds.',
+    heartbeats: 'Monitor cron jobs and background tasks with /hb/:token dead man’s switches.',
     incidents: 'Review incidents and manage public status information.',
     audit: 'Review operational changes and administrative activity.',
   } as const;
@@ -89,6 +92,7 @@ export function SettingsView({
             { id: 'general', label: 'Flow & schedule' },
             { id: 'environments', label: 'Environments' },
             { id: 'alerts', label: 'Alert channels' },
+            { id: 'heartbeats', label: 'Heartbeats' },
             { id: 'incidents', label: 'Incidents & status' },
             { id: 'audit', label: 'Audit log' },
           ] as const
@@ -128,6 +132,7 @@ export function SettingsView({
 
         {section === 'environments' && <EnvironmentsSection onToast={onToast} />}
         {section === 'alerts' && <AlertsSection flowId={flowId} onToast={onToast} />}
+        {section === 'heartbeats' && <HeartbeatsSection onToast={onToast} />}
         {section === 'incidents' && <IncidentsStatusSection flows={flows} onToast={onToast} />}
         {section === 'audit' && <AuditLogSection onToast={onToast} />}
 

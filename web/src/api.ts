@@ -5,8 +5,10 @@ import type {
   FlowTemplate,
   ImportFlowResponse,
   NodeExecutionResult,
+  NodeOutput,
   ObservabilityConfig,
   PublicStatusSummary,
+  RunDiffResponse,
   RunEvent,
   StatusPageConfig,
   StoredAlertChannel,
@@ -15,6 +17,7 @@ import type {
   StoredEnvironment,
   StoredFlow,
   StoredFlowVersion,
+  StoredHeartbeat,
   StoredIncident,
   StoredMaintenanceWindow,
   StoredRunSummary,
@@ -49,15 +52,31 @@ export const api = {
     requestJson<{ deleted: boolean }>(`/api/v1/flows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  runFlow: (id: string, dslYaml?: string) =>
+  runFlow: (
+    id: string,
+    dslYamlOrOpts?:
+      | string
+      | {
+          dsl_yaml?: string;
+          pinned_outputs?: Record<string, NodeOutput>;
+          up_to_node?: string;
+        }
+  ) =>
     requestJson<FlowRunResult>(`/api/v1/flows/${encodeURIComponent(id)}/run`, {
       method: 'POST',
-      body: dslYaml ? JSON.stringify({ dsl_yaml: dslYaml }) : undefined,
+      body:
+        typeof dslYamlOrOpts === 'string'
+          ? JSON.stringify({ dsl_yaml: dslYamlOrOpts })
+          : dslYamlOrOpts
+            ? JSON.stringify(dslYamlOrOpts)
+            : undefined,
     }),
   listRuns: (id: string, limit = 20) =>
     requestJson<StoredRunSummary[]>(`/api/v1/flows/${encodeURIComponent(id)}/runs?limit=${limit}`),
   getRun: (runId: string) =>
     requestJson<FlowRunResult>(`/api/v1/runs/${encodeURIComponent(runId)}`),
+  getRunDiffLastPass: (runId: string) =>
+    requestJson<RunDiffResponse>(`/api/v1/runs/${encodeURIComponent(runId)}/diff-last-pass`),
 
   listEnvironments: () => requestJson<StoredEnvironment[]>('/api/v1/environments'),
   saveEnvironment: (payload: {
@@ -252,4 +271,20 @@ export const api = {
       }
     };
   },
+
+  listHeartbeats: () => requestJson<StoredHeartbeat[]>('/api/v1/heartbeats'),
+
+  createHeartbeat: (payload: {
+    name: string;
+    expected_interval_secs: number;
+    grace_period_secs: number;
+    notify_channels: string[];
+  }) =>
+    requestJson<StoredHeartbeat>('/api/v1/heartbeats', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteHeartbeat: (id: string) =>
+    requestJson<void>(`/api/v1/heartbeats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

@@ -502,6 +502,22 @@ export function NodeInspector({
                   />
                 </div>
 
+                <label className="flex items-center justify-between gap-2 text-[12px]">
+                  <div>
+                    <div style={{ color: 'var(--text)' }}>Teardown / Finally step</div>
+                    <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                      Always runs at the end, even if an earlier step fails
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.teardown)}
+                    onChange={(e) =>
+                      onChange({ ...node, teardown: e.target.checked ? true : undefined })
+                    }
+                  />
+                </label>
+
                 {node.type === 'http_act' && (
                   <>
                     <div className="space-y-1.5">
