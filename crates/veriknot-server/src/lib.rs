@@ -10,6 +10,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+#[cfg(feature = "embed-ui")]
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -29,6 +30,7 @@ use veriknot_storage::{ObservabilityConfig, StatusPageConfig, Storage};
 mod auth;
 mod metrics;
 
+#[cfg(feature = "embed-ui")]
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct WebAssets;
@@ -925,6 +927,7 @@ async fn save_observability_config(
     Ok(Json(serde_json::to_value(cfg).unwrap()))
 }
 
+#[cfg(feature = "embed-ui")]
 async fn spa_handler(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {
@@ -948,6 +951,15 @@ async fn spa_handler(uri: Uri) -> Response {
     }
 }
 
+#[cfg(not(feature = "embed-ui"))]
+async fn spa_handler(_uri: Uri) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        "Web UI is not embedded in this build (compiled without `embed-ui` feature)",
+    )
+        .into_response()
+}
+
 /// Runtime security options for the HTTP server.
 #[derive(Debug, Clone, Default)]
 pub struct ServerOptions {
@@ -958,6 +970,8 @@ pub struct ServerOptions {
     pub cors_origins: Vec<String>,
     /// Emit `Secure` attribute on session cookies (recommended behind HTTPS reverse proxies).
     pub cookie_secure: bool,
+    /// Trusted reverse-proxy IPs/CIDRs whose `X-Forwarded-For` header may be used for rate limiting.
+    pub trusted_proxies: Vec<String>,
 }
 
 fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
@@ -1043,10 +1057,10 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
         .fallback(spa_handler)
         .with_state(state);
 
-    let auth_state = std::sync::Arc::new(auth::AuthState::with_options(
-        opts.admin_token,
-        opts.cookie_secure,
-    ));
+    let auth_state = std::sync::Arc::new(
+        auth::AuthState::with_options(opts.admin_token, opts.cookie_secure)
+            .with_trusted_proxies(&opts.trusted_proxies),
+    );
     let router = api
         .merge(auth::routes(auth_state.clone()))
         .layer(middleware::from_fn_with_state(auth_state, auth::require_auth));
@@ -1103,9 +1117,20 @@ mod tests {
         let base = format!("http://{api_addr}");
         let client = reqwest::Client::new();
 
-        // Embedded SPA returns HTML
-        let html = client.get(&base).send().await.unwrap().text().await.unwrap();
-        assert!(html.contains("VeriKnot Studio"));
+        // Embedded SPA returns HTML when `embed-ui` is enabled, or 404 fallback otherwise
+        let spa_resp = client.get(&base).send().await.unwrap();
+        #[cfg(feature = "embed-ui")]
+        {
+            assert_eq!(spa_resp.status(), StatusCode::OK);
+            let html = spa_resp.text().await.unwrap();
+            assert!(html.contains("VeriKnot Studio"));
+        }
+        #[cfg(not(feature = "embed-ui"))]
+        {
+            assert_eq!(spa_resp.status(), StatusCode::NOT_FOUND);
+            let body = spa_resp.text().await.unwrap();
+            assert!(body.contains("embed-ui"));
+        }
 
         // Cyclic flow rejected with 400
         let bad_yaml = r#"
@@ -1331,6 +1356,7 @@ edges: []
             admin_token: Some("s3cret-token".to_string()),
             cors_origins: vec!["https://studio.example.com".to_string()],
             cookie_secure: false,
+            ..Default::default()
         };
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1366,7 +1392,10 @@ edges: []
             assert_eq!(resp.status(), StatusCode::OK, "{public} should be public");
         }
         let spa = client.get(&base).send().await.unwrap();
+        #[cfg(feature = "embed-ui")]
         assert_eq!(spa.status(), StatusCode::OK);
+        #[cfg(not(feature = "embed-ui"))]
+        assert_eq!(spa.status(), StatusCode::NOT_FOUND);
 
         // Bearer token works; a wrong one does not.
         let ok = client
@@ -1467,13 +1496,18 @@ edges: []
             admin_token: Some("right-token".to_string()),
             cors_origins: Vec::new(),
             cookie_secure: true,
+            trusted_proxies: vec!["127.0.0.1".to_string()],
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            axum::serve(listener, build_router_with_options(state, opts))
-                .await
-                .unwrap();
+            axum::serve(
+                listener,
+                build_router_with_options(state, opts)
+                    .into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
         let client = reqwest::Client::new();
         let url = format!("http://{addr}/api/v1/auth/login");
