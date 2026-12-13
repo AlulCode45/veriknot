@@ -7,13 +7,14 @@ use std::sync::Arc;
 use tokio::sync::{mpsc::UnboundedSender, watch, Mutex, Semaphore};
 use tracing::{error, info, warn};
 use uuid::Uuid;
-use veriknot_core::{parse_flow_yaml, FlowRunResult, FlowSpec, RunEvent, RunStatus};
-use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType, AlertPayload};
+use veriknot_core::{parse_flow_yaml, FlowRunResult, FlowSpec, NodeOutput, RunEvent, RunStatus};
+use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertPayload};
 use veriknot_runners::{FlowExecutor, FlowResolver};
-use veriknot_storage::{RetentionPolicy, Storage, StoredAlertEvent};
+use veriknot_storage::{RetentionPolicy, Storage, StoredAlertEvent, StoredHeartbeat};
 
 pub mod sync;
 pub use sync::{sync_dir_once, watch_flows_dir, DirSyncState, SyncReport};
+pub use veriknot_notify::AlertEventType;
 
 /// Resolves `subflow` targets from SQLite `Storage`.
 pub struct StorageFlowResolver {
@@ -53,6 +54,38 @@ pub fn parse_cron(expr: &str) -> Result<Schedule> {
     let normalized = normalize_cron_expr(expr)?;
     Schedule::from_str(&normalized)
         .map_err(|e| anyhow!("Invalid cron expression '{expr}': {e}"))
+}
+
+/// Dispatch a Failure or Recovery notification for a passive heartbeat to its configured alert channels.
+pub async fn notify_heartbeat_event(
+    storage: &Storage,
+    hb: &StoredHeartbeat,
+    event_type: AlertEventType,
+    summary: String,
+) -> Result<()> {
+    if hb.notify_channels.is_empty() {
+        return Ok(());
+    }
+    let channels = storage.list_alert_channels().await?;
+    let payload = AlertPayload {
+        flow_id: format!("hb:{}", hb.id),
+        flow_name: format!("Heartbeat: {}", hb.name),
+        run_id: Uuid::new_v4().to_string(),
+        event_type,
+        duration_ms: 0,
+        summary,
+    };
+    for channel in channels
+        .into_iter()
+        .filter(|c| c.enabled && hb.notify_channels.contains(&c.id))
+    {
+        if let Ok(notifier) = build_notifier(&channel.channel_type, &channel.config_json) {
+            if let Err(e) = notifier.send(&payload).await {
+                warn!(channel_id = %channel.id, "Failed to deliver heartbeat alert: {e}");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Coordinates scheduled flow executions, overlap protection, evidence persistence, and alerting.
@@ -174,6 +207,22 @@ impl Scheduler {
             self.storage.save_run(trigger_type, &result).await?;
         }
         Ok(result)
+    }
+
+    /// Execute an interactive editor run (optionally with pinned upstream outputs and/or partial `up_to_node`).
+    /// Does not persist to production run history or trigger alerts when partial/pinned.
+    pub async fn run_draft_interactive(
+        &self,
+        dsl_yaml: &str,
+        pinned_outputs: HashMap<String, NodeOutput>,
+        up_to_node: Option<&str>,
+    ) -> Result<FlowRunResult> {
+        let spec = parse_flow_yaml(dsl_yaml)?;
+        let _permit = self.concurrency.acquire().await?;
+        let (env, secrets) = self.storage.resolve_default_environment().await?;
+        self.executor
+            .execute_interactive(&spec, env, secrets, &pinned_outputs, up_to_node)
+            .await
     }
 
     /// Execute a single node in isolation for interactive debugging.
@@ -347,16 +396,41 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Check all passive heartbeats for missed deadlines and dispatch failure alerts.
+    pub async fn check_heartbeats(&self) -> Result<usize> {
+        let overdue = self.storage.check_overdue_heartbeats(Utc::now()).await?;
+        let count = overdue.len();
+        for hb in overdue {
+            let summary = format!(
+                "Heartbeat '{}' missed expected ping (interval={}s, grace={}s)",
+                hb.name, hb.expected_interval_secs, hb.grace_period_secs
+            );
+            if let Err(e) =
+                notify_heartbeat_event(&self.storage, &hb, AlertEventType::Failure, summary).await
+            {
+                warn!(heartbeat_id = %hb.id, "Heartbeat failure alert error: {e}");
+            }
+        }
+        Ok(count)
+    }
+
     /// Background tick loop checking due Cron schedules every second until `shutdown_rx` signals `true`.
     pub async fn start(self: Arc<Self>, mut shutdown_rx: watch::Receiver<bool>) {
         let mut last_due: HashMap<String, DateTime<Utc>> = HashMap::new();
         let mut last_prune = Utc::now();
+        let mut last_hb_check = Utc::now();
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
 
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
                     let now = Utc::now();
+                    if (now - last_hb_check).num_seconds() >= 10 {
+                        if let Err(e) = self.check_heartbeats().await {
+                            error!("Heartbeat check error: {e}");
+                        }
+                        last_hb_check = now;
+                    }
                     if (now - last_prune).num_seconds() >= 3600 {
                         match self.storage.prune_runs(self.retention_policy).await {
                             Ok(report) => {

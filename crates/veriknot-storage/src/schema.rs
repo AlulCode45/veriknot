@@ -129,4 +129,19 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created
     ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS heartbeats (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    expected_interval_secs INTEGER NOT NULL,
+    grace_period_secs INTEGER NOT NULL DEFAULT 60,
+    last_ping_at TEXT,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    notify_channels TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_heartbeats_token
+    ON heartbeats(token);
 "#;
