@@ -10,7 +10,7 @@ pub use assertions::evaluate_assertion;
 pub use context::{ExecutionContext, Redactor};
 pub use dag::validate_and_sort;
 pub use extract::{extract_values, resolve_jsonpath};
-pub use import::{import_curl, import_openapi};
+pub use import::{import_curl, import_har, import_openapi, import_postman};
 pub use model::*;
 pub use templates::{builtin_templates, find_template, FlowTemplate};
 
