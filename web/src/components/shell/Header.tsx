@@ -1,26 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  Check,
-  Clock,
-  Code2,
-  Copy,
-  Download,
-  FileUp,
-  History,
-  Loader2,
-  LogOut,
-  MoreHorizontal,
-  Play,
-  Save,
-  Search,
-  Settings,
-  Workflow,
-  Trash2,
+  Activity, Check, Code2, Copy, Download, FileUp, History, Loader2, LogOut, Minus,
+  MoreHorizontal, Pencil, Play, Save, Search, Settings, Trash2, Workflow, X,
+  type LucideIcon,
 } from 'lucide-react';
 import { formatRelativeTime, humanizeCron } from '../../lib/cronHuman';
 import type { RunStatus } from '../../types';
 import { useAuth } from '../auth/AuthGate';
+
+/**
+ * Header: panel mengambang berbentuk lembut, senada dengan sidebar.
+ * Tab memakai segmented control dengan penanda yang bergeser.
+ */
 
 export type MainTab = 'editor' | 'runs' | 'settings';
 export type SaveState = 'saved' | 'unsaved' | 'saving';
@@ -49,33 +40,120 @@ interface HeaderProps {
   onDeleteFlow: () => void;
 }
 
+const FOCUS =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]';
+
+const GHOST = `inline-flex h-8 items-center justify-center rounded-full text-[color:var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[color:var(--text)] ${FOCUS}`;
+
+const TABS: { id: MainTab; label: string; icon: LucideIcon }[] = [
+  { id: 'editor', label: 'Editor', icon: Workflow },
+  { id: 'runs', label: 'Runs', icon: Activity },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+const RUN_STATUS: Record<string, { label: string; color: string; bg: string; icon: LucideIcon }> = {
+  PASSED: { label: 'Passed', color: 'var(--pass-strong)', bg: 'var(--pass)', icon: Check },
+  SKIPPED: { label: 'Skipped', color: 'var(--text-muted)', bg: 'var(--text-faint)', icon: Minus },
+  ERROR: { label: 'Errored', color: 'var(--fail-strong)', bg: 'var(--fail)', icon: X },
+  FAILED: { label: 'Failed', color: 'var(--fail-strong)', bg: 'var(--fail)', icon: X },
+};
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? '⌘' : 'Ctrl';
+const PLUS = isMac ? '' : '+';
+
+/* Logo VeriKnot (tidak diubah dari versi asli) */
+function BrandMark() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
+      <path
+        d="M 8.5 16.5 L 23.5 16.5"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+      <path
+        d="M 9 11 L 15 22 L 23.5 10.5"
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 9 11 L 15 22 L 23.5 10.5"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="9" cy="11" r="2.2" fill="#FFFFFF" />
+      <circle cx="15" cy="22" r="2.2" fill="#FFFFFF" />
+      <circle cx="23.5" cy="10.5" r="2.6" fill="var(--pass)" stroke="#FFFFFF" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+interface MenuEntry {
+  label: string;
+  icon: LucideIcon;
+  onSelect?: () => void;
+  href?: string;
+  danger?: boolean;
+}
+
+function MenuItem({ entry, close }: { entry: MenuEntry; close: () => void }) {
+  const Icon = entry.icon;
+  const className = `flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12px] font-medium transition-colors focus-visible:outline-none ${entry.danger
+    ? 'text-[color:var(--fail-strong)] hover:bg-[var(--fail-soft)] focus-visible:bg-[var(--fail-soft)]'
+    : 'text-[color:var(--text)] hover:bg-[var(--surface-2)] focus-visible:bg-[var(--surface-2)]'
+    }`;
+  const content = (
+    <>
+      <Icon
+        className="h-3.5 w-3.5 shrink-0"
+        style={{ color: entry.danger ? 'currentColor' : 'var(--text-muted)' }}
+      />
+      {entry.label}
+    </>
+  );
+  if (entry.href) {
+    return (
+      <a role="menuitem" href={entry.href} onClick={close} className={className}>
+        {content}
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        close();
+        entry.onSelect?.();
+      }}
+      className={className}
+    >
+      {content}
+    </button>
+  );
+}
+
 export function Header({
-  flowName,
-  cronExpr,
-  activeTab,
-  scheduleActive,
-  saveState,
-  running,
-  canRun,
-  lastRun,
-  canDelete,
-  onRenameFlow,
-  onTabChange,
-  onToggleActive,
-  onRun,
-  onSave,
-  onOpenPalette,
-  onEditYaml,
-  onOpenVersionHistory,
-  onOpenImport,
-  onExportYaml,
-  onDuplicateFlow,
-  onDeleteFlow,
+  flowName, cronExpr, activeTab, scheduleActive, saveState, running, canRun, lastRun, canDelete,
+  onRenameFlow, onTabChange, onToggleActive, onRun, onSave, onOpenPalette, onEditYaml,
+  onOpenVersionHistory, onOpenImport, onExportYaml, onDuplicateFlow, onDeleteFlow,
 }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(flowName);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const { authRequired, signOut } = useAuth();
 
   useEffect(() => {
@@ -85,84 +163,88 @@ export function Header({
   useEffect(() => {
     if (!menuOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
         setMenuOpen(false);
+        menuTriggerRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    menuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [menuOpen]);
 
   const commitRename = () => {
     setRenaming(false);
     const trimmed = nameDraft.trim();
-    if (trimmed && trimmed !== flowName) {
-      onRenameFlow(trimmed);
-    } else {
-      setNameDraft(flowName);
-    }
+    if (trimmed && trimmed !== flowName) onRenameFlow(trimmed);
+    else setNameDraft(flowName);
   };
 
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = Array.from(
+      menuPanelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+    items[next].focus();
+  };
+
+  const menuGroups: MenuEntry[][] = [
+    [
+      { label: 'Edit as YAML', icon: Code2, onSelect: onEditYaml },
+      { label: 'Import cURL / OpenAPI', icon: FileUp, onSelect: onOpenImport },
+      { label: 'Version history', icon: History, onSelect: onOpenVersionHistory },
+    ],
+    [
+      { label: 'Duplicate flow', icon: Copy, onSelect: onDuplicateFlow },
+      { label: 'Export YAML', icon: Download, onSelect: onExportYaml },
+      { label: 'Public status page', icon: Activity, href: '/status' },
+    ],
+    ...(authRequired ? [[{ label: 'Sign out', icon: LogOut, onSelect: signOut }]] : []),
+    ...(canDelete
+      ? [[{ label: 'Delete flow', icon: Trash2, onSelect: onDeleteFlow, danger: true }]]
+      : []),
+  ];
+
+  const run = lastRun ? (RUN_STATUS[lastRun.status as string] ?? RUN_STATUS.FAILED) : null;
+  const RunIcon = run?.icon;
   const lastRunAge = lastRun
     ? formatRelativeTime(lastRun.finishedAt).replace(/^(\d+)m ago$/, '$1 min ago')
     : '';
-  const lastRunIsPassed = lastRun?.status === 'PASSED';
-  const lastRunIsSkipped = lastRun?.status === 'SKIPPED';
+  const tabIndex = TABS.findIndex((t) => t.id === activeTab);
+  const unsaved = saveState === 'unsaved';
 
   return (
     <header
-      className="vk-workspace-header flex shrink-0 items-center justify-between gap-2 border-b px-3"
+      className="vk-workspace-header relative mx-2 mt-2 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl border px-3"
       style={{
         height: 'var(--header-h)',
         background: 'var(--surface-1)',
         borderColor: 'var(--border)',
-        zIndex: 'var(--z-header)',
+        boxShadow: '0 12px 32px -20px rgba(15, 23, 42, 0.35)',
+        zIndex: 'var(--z-header)' as unknown as number,
       }}
     >
-      {/* Left: Brand mark + Breadcrumb + Cron chip */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <div className="flex items-center gap-2">
-          <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-            <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--accent)" />
-            <path
-              d="M 8.5 16.5 L 23.5 16.5"
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2"
-              strokeLinecap="round"
-              opacity="0.55"
-            />
-            <path
-              d="M 9 11 L 15 22 L 23.5 10.5"
-              fill="none"
-              stroke="var(--accent)"
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M 9 11 L 15 22 L 23.5 10.5"
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="9" cy="11" r="2.2" fill="#FFFFFF" />
-            <circle cx="15" cy="22" r="2.2" fill="#FFFFFF" />
-            <circle cx="23.5" cy="10.5" r="2.6" fill="var(--pass)" stroke="#FFFFFF" strokeWidth="1.3" />
-          </svg>
+      {/* Kiri: merek dan nama flow */}
+      <div className="flex min-w-0 items-center gap-2 justify-self-start">
+        <div className="flex shrink-0 items-center gap-2">
+          <BrandMark />
           <span className="text-[14px] font-semibold tracking-tight" style={{ color: 'var(--text)' }}>
             VeriKnot
           </span>
         </div>
 
-        <span style={{ color: 'var(--border-strong)' }}>/</span>
-
-        <span className="hidden text-[13px] xl:inline" style={{ color: 'var(--text-muted)' }}>
-          Flows
-        </span>
-        <span className="hidden xl:inline" style={{ color: 'var(--border-strong)' }}>
+        <span aria-hidden="true" className="shrink-0 px-0.5 text-[16px]" style={{ color: 'var(--border-strong)' }}>
           /
         </span>
 
@@ -172,6 +254,7 @@ export function Header({
             type="text"
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
             onBlur={commitRename}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitRename();
@@ -181,358 +264,215 @@ export function Header({
               }
             }}
             aria-label="Flow name"
-            className="h-7 w-32 border px-2 text-[13px] font-semibold xl:w-48"
-            style={{
-              background: 'var(--surface-2)',
-              borderColor: 'var(--accent)',
-              borderRadius: 'var(--radius-control)',
-              color: 'var(--text)',
-            }}
+            className="h-8 w-40 rounded-full border px-3 text-[13px] font-semibold focus:outline-none xl:w-60"
+            style={{ background: 'var(--surface-2)', borderColor: 'var(--accent)', color: 'var(--text)' }}
           />
         ) : (
           <button
             type="button"
             onClick={() => setRenaming(true)}
-            title="Click to rename flow"
-            className="max-w-[120px] truncate px-1.5 py-0.5 text-[13px] font-semibold transition-colors hover:opacity-80 xl:max-w-[150px]"
-            style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
+            title="Rename flow"
+            className={`group flex h-8 min-w-0 cursor-text items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors hover:bg-[var(--surface-2)] ${FOCUS}`}
+            style={{ color: 'var(--text)' }}
           >
-            {flowName}
+            <span className="max-w-[140px] truncate xl:max-w-[260px]">{flowName}</span>
+            <Pencil
+              className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+              style={{ color: 'var(--text-faint)' }}
+            />
           </button>
         )}
-
-        <span
-          title={cronExpr ? `Cron expression: ${cronExpr}` : 'No schedule configured'}
-          className="hidden items-center gap-1 px-2 py-0.5 text-[12px] 2xl:inline-flex"
-          style={{
-            background: 'var(--surface-2)',
-            color: 'var(--text-muted)',
-            borderRadius: 'var(--radius-chip)',
-          }}
-        >
-          <Clock className="h-3 w-3" />
-          <span>{humanizeCron(cronExpr)}</span>
-        </span>
       </div>
 
-      {/* Center: Main Tabs */}
+      {/* Tengah: segmented control */}
       <nav
-        aria-label="Primary workspace views"
-        className="vk-workspace-nav flex h-full flex-none items-center gap-1"
+        aria-label="Workspace views"
+        className="vk-workspace-nav relative grid w-[300px] grid-cols-3 rounded-full p-1"
+        style={{ background: 'var(--surface-2)' }}
       >
-        {(
-          [
-            { id: 'editor', label: 'Editor', icon: Workflow },
-            { id: 'runs', label: 'Runs', icon: Activity },
-            { id: 'settings', label: 'Settings', icon: Settings },
-          ] as const
-        ).map((t) => {
+        <span
+          aria-hidden="true"
+          className="absolute bottom-1 left-1 top-1 rounded-full shadow-sm transition-transform duration-200 motion-reduce:transition-none"
+          style={{
+            width: 'calc((100% - 8px) / 3)',
+            background: 'var(--surface-1)',
+            transform: `translateX(${tabIndex * 100}%)`,
+          }}
+        />
+        {TABS.map((t) => {
           const active = activeTab === t.id;
-          const Icon = t.icon;
+          const TabIcon = t.icon;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => onTabChange(t.id)}
-              className={`vk-workspace-tab relative flex h-full items-center gap-1.5 px-3 text-[13px] font-medium transition-colors${active ? ' is-active' : ''}`}
               aria-current={active ? 'page' : undefined}
-              style={{
-                color: active ? 'var(--text)' : 'var(--text-muted)',
-              }}
+              className={`relative flex h-7 items-center justify-center gap-1.5 rounded-full text-[12px] transition-colors ${active ? 'font-semibold' : 'font-medium'} ${FOCUS}`}
+              style={{ color: active ? 'var(--text)' : 'var(--text-muted)' }}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <TabIcon className="h-3.5 w-3.5" style={active ? { color: 'var(--accent)' } : undefined} />
               {t.label}
             </button>
           );
         })}
       </nav>
 
-      {/* Right: Schedule toggle, run summary, primary run action, save, and utilities */}
-      <div className="vk-header-actions flex shrink-0 items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onToggleActive}
-          role="switch"
-          aria-checked={scheduleActive}
-          title={
-            scheduleActive
-              ? 'Schedule is active — flow runs automatically on cron'
-              : 'Schedule is paused — click to enable automatic runs'
-          }
-          className="inline-flex items-center gap-2 border px-2 text-[12px] font-medium transition-colors"
-          style={{
-            height: 'var(--control-h-sm)',
-            borderColor: 'var(--border)',
-            background: 'var(--surface-1)',
-            color: 'var(--text)',
-            borderRadius: 'var(--radius-control)',
-          }}
-        >
-          <span>{scheduleActive ? 'Active' : 'Paused'}</span>
-          <span
-            aria-hidden="true"
-            className="flex h-4 w-7 items-center rounded-full p-0.5 transition-colors"
-            style={{ background: scheduleActive ? 'var(--pass)' : 'var(--border-strong)' }}
-          >
-            <span
-              className="h-3 w-3 rounded-full transition-transform"
-              style={{
-                background: 'var(--surface-1)',
-                transform: scheduleActive ? 'translateX(12px)' : 'translateX(0)',
-                boxShadow: 'var(--shadow-node)',
-              }}
-            />
-          </span>
-        </button>
-
-        {lastRun && (
+      {/* Kanan: status dan jadwal, lalu aksi */}
+      <div className="vk-header-actions flex min-w-0 items-center gap-1.5 justify-self-end">
+        {lastRun && run && RunIcon && (
           <button
             type="button"
             onClick={() => onTabChange('runs')}
-            title={`Open run history · ${new Date(lastRun.finishedAt).toLocaleString()}`}
-            className="hidden max-w-[170px] items-center gap-1.5 truncate border px-1.5 text-[10px] font-medium lg:inline-flex"
-            style={{
-              height: 'var(--control-h-sm)',
-              background: lastRunIsPassed
-                ? 'var(--pass-soft)'
-                : lastRunIsSkipped
-                ? 'var(--pending-soft)'
-                : 'var(--fail-soft)',
-              borderColor: lastRunIsPassed
-                ? 'var(--pass)'
-                : lastRunIsSkipped
-                ? 'var(--pending)'
-                : 'var(--fail)',
-              color: lastRunIsPassed
-                ? 'var(--pass-strong)'
-                : lastRunIsSkipped
-                ? 'var(--pending-strong)'
-                : 'var(--fail-strong)',
-              borderRadius: 'var(--radius-control)',
-            }}
+            title={`Open run history. Finished ${new Date(lastRun.finishedAt).toLocaleString()}`}
+            aria-label={`Last run ${run.label.toLowerCase()} ${lastRunAge}. Open run history`}
+            className={`hidden gap-2 pl-2 pr-3 text-[12px] lg:inline-flex ${GHOST}`}
           >
-            <span className="truncate">
-              Last run: {lastRunIsPassed ? 'Passed' : lastRunIsSkipped ? 'Skipped' : 'Failed'} · {lastRunAge}
+            <span
+              aria-hidden="true"
+              className="flex h-4 w-4 items-center justify-center rounded-full"
+              style={{ background: run.bg, color: 'var(--port-icon)' }}
+            >
+              <RunIcon className="h-2.5 w-2.5" strokeWidth={4} />
+            </span>
+            <span className="font-medium" style={{ color: run.color }}>{run.label}</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-faint)' }}>
+              {lastRunAge}
             </span>
           </button>
         )}
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={scheduleActive}
+          aria-label="Run on schedule"
+          title={
+            scheduleActive
+              ? `Runs automatically${cronExpr ? ` (${cronExpr})` : ''}. Click to pause.`
+              : 'Paused. Click to run automatically on schedule.'
+          }
+          onClick={onToggleActive}
+          className={`inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-2 text-[12px] font-medium transition-colors hover:bg-[var(--surface-2)] ${FOCUS}`}
+          style={{ borderColor: 'var(--border)', color: scheduleActive ? 'var(--text)' : 'var(--text-muted)' }}
+        >
+          <span
+            aria-hidden="true"
+            className="relative h-4 w-7 rounded-full transition-colors"
+            style={{ background: scheduleActive ? 'var(--pass)' : 'var(--border-strong)' }}
+          >
+            <span
+              className="absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform motion-reduce:transition-none"
+              style={{ transform: scheduleActive ? 'translateX(12px)' : 'none' }}
+            />
+          </span>
+          <span className="hidden xl:inline">
+            {scheduleActive ? humanizeCron(cronExpr) : 'Paused'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={!unsaved}
+          title={`Save flow (${MOD}${PLUS}S)`}
+          aria-keyshortcuts="Meta+S Control+S"
+          className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors disabled:cursor-default ${unsaved ? 'hover:bg-[var(--surface-2)]' : ''} ${FOCUS}`}
+          style={{
+            borderColor: unsaved ? 'var(--border-strong)' : 'transparent',
+            color: unsaved ? 'var(--text)' : 'var(--text-muted)',
+          }}
+        >
+          {saveState === 'saving' ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : unsaved ? (
+            <Save className="h-3.5 w-3.5" />
+          ) : (
+            <Check className="h-3.5 w-3.5" />
+          )}
+          {saveState === 'saving' ? 'Saving' : unsaved ? 'Save' : 'Saved'}
+          {unsaved && (
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--pending-strong)' }} />
+          )}
+        </button>
 
         {activeTab === 'editor' && (
           <button
             type="button"
             onClick={onRun}
             disabled={running || !canRun}
-            title="Run flow (⌘↵)"
+            title={`Run flow (${MOD}${PLUS}Enter)`}
             aria-keyshortcuts="Meta+Enter Control+Enter"
-            className="inline-flex items-center gap-1.5 border px-2.5 text-[12px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-            style={{
-              height: 'var(--control-h-sm)',
-              background: 'var(--accent)',
-              borderColor: 'var(--accent)',
-              color: 'var(--accent-fg)',
-              borderRadius: 'var(--radius-control)',
-            }}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-4 text-[12px] font-semibold transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{running ? 'Running' : 'Run flow'}</span>
-            <span className="ml-0.5 text-[10px] font-normal opacity-80">⌘↵</span>
+            {running ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" fill="currentColor" />
+            )}
+            {running ? 'Running' : 'Run flow'}
           </button>
         )}
 
         <button
           type="button"
-          onClick={onSave}
-          disabled={saveState !== 'unsaved'}
-          title="Save flow (⌘S)"
-          aria-keyshortcuts="Meta+S Control+S"
-          className="inline-flex items-center gap-1.5 border px-2.5 text-[12px] font-medium transition-colors disabled:cursor-default disabled:opacity-100"
-          style={{
-            height: 'var(--control-h-sm)',
-            background: 'var(--surface-1)',
-            borderColor: saveState === 'unsaved' ? 'var(--accent)' : 'var(--border)',
-            color: saveState === 'unsaved' ? 'var(--text)' : 'var(--text-muted)',
-            borderRadius: 'var(--radius-control)',
-          }}
+          onClick={onOpenPalette}
+          aria-label="Search flows and commands"
+          title={`Search flows and commands (${MOD}${PLUS}K)`}
+          className={`min-w-8 gap-2 px-2 text-[12px] ${GHOST}`}
         >
-          {saveState === 'saved' ? (
-            <Check className="h-3.5 w-3.5" />
-          ) : saveState === 'saving' ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Save className="h-3.5 w-3.5" />
-          )}
-          <span>{saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Save'}</span>
-          {saveState === 'unsaved' && (
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--pending-strong)' }} />
-          )}
-          <span className="ml-0.5 text-[10px] font-normal" style={{ color: 'var(--text-faint)' }}>
-            ⌘S
-          </span>
+          <Search className="h-4 w-4" />
+          <kbd
+            className="hidden rounded-md px-1.5 text-[10px] leading-4 2xl:inline"
+            style={{ background: 'var(--surface-2)', color: 'var(--text-faint)' }}
+          >
+            {MOD}K
+          </kbd>
         </button>
 
         <div ref={menuRef} className="relative">
           <button
+            ref={menuTriggerRef}
             type="button"
             aria-label="Flow actions"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
-            className="inline-flex items-center justify-center border"
-            style={{
-              height: 'var(--control-h-sm)',
-              width: 'var(--control-h-sm)',
-              background: 'var(--surface-1)',
-              borderColor: 'var(--border)',
-              color: 'var(--text-muted)',
-              borderRadius: 'var(--radius-control)',
-            }}
+            className={`w-8 ${GHOST}`}
+            style={menuOpen ? { background: 'var(--surface-2)', color: 'var(--text)' } : undefined}
           >
             <MoreHorizontal className="h-4 w-4" />
           </button>
 
           {menuOpen && (
             <div
-              className="absolute right-0 mt-1.5 w-48 border p-1"
+              ref={menuPanelRef}
+              role="menu"
+              aria-label="Flow actions"
+              onKeyDown={onMenuKeyDown}
+              className="absolute right-0 mt-2 w-56 rounded-2xl border p-1.5"
               style={{
-                zIndex: 'var(--z-popover)',
+                zIndex: 'var(--z-popover)' as unknown as number,
                 background: 'var(--surface-1)',
-                borderColor: 'var(--border-strong)',
-                borderRadius: 'var(--radius-control)',
+                borderColor: 'var(--border)',
                 boxShadow: 'var(--shadow-float)',
               }}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onEditYaml();
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <Code2 className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Edit as YAML
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenVersionHistory();
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <History className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Version history
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenImport();
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <FileUp className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Import cURL / OpenAPI
-              </button>
-              <a
-                href="/status"
-                onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <Activity className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Public status page
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onExportYaml();
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <Download className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Export YAML
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onDuplicateFlow();
-                }}
-                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-              >
-                <Copy className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                Duplicate flow
-              </button>
-              {authRequired && (
-                <>
-                  <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      signOut();
-                    }}
-                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                    style={{ color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}
-                  >
-                    <LogOut className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} />
-                    Sign out
-                  </button>
-                </>
-              )}
-              {canDelete && (
-                <>
-                  <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onDeleteFlow();
-                    }}
-                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:opacity-80"
-                    style={{ color: 'var(--fail-strong)', borderRadius: 'var(--radius-chip)' }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete flow
-                  </button>
-                </>
-              )}
+              {menuGroups.map((group, gi) => (
+                <div
+                  key={gi}
+                  className={gi > 0 ? 'mt-1 border-t pt-1' : ''}
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  {group.map((entry) => (
+                    <MenuItem key={entry.label} entry={entry} close={() => setMenuOpen(false)} />
+                  ))}
+                </div>
+              ))}
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          aria-label="Search commands and flows"
-          className="hidden items-center gap-2 whitespace-nowrap border px-2.5 text-[12px] 2xl:inline-flex"
-          style={{
-            height: 'var(--control-h-sm)',
-            background: 'var(--surface-2)',
-            borderColor: 'var(--border)',
-            color: 'var(--text-muted)',
-            borderRadius: 'var(--radius-control)',
-          }}
-        >
-          <Search className="h-3.5 w-3.5" />
-          <span>Search...</span>
-          <kbd
-            className="border px-1 font-mono text-[10px]"
-            style={{
-              background: 'var(--surface-1)',
-              borderColor: 'var(--border)',
-              color: 'var(--text-faint)',
-              borderRadius: 'var(--radius-chip)',
-            }}
-          >
-            Ctrl K
-          </kbd>
-        </button>
       </div>
     </header>
   );

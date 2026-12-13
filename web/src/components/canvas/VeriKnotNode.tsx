@@ -1,23 +1,33 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
   Check,
   Copy,
-  Infinity,
+  Infinity as InfinityIcon, // di-rename agar tidak menimpa global Infinity
   Loader2,
   Maximize2,
   Minus,
   Play,
   Plus,
   Power,
-  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
 import { getNodeMeta } from '../../lib/nodeMeta';
 import type { NodeExecutionResult, NodeSpec } from '../../types';
 import { INPUT_PORT_TOP_PX, OUTPUT_PORTS, type OutputPortId } from './portConstants';
+
+/**
+ * VeriKnot node, versi lembut.
+ *
+ * - Kartu berbentuk kapsul besar (radius 18px), bukan kotak bertepi tajam.
+ * - Ikon bulat berwarna sesuai tipe; status hidup sebagai lencana kecil di
+ *   pojok ikon (seperti indikator kehadiran), bukan elemen terpisah.
+ * - Informasi teknis (method, URL) berupa teks biasa, tanpa kotak-kotak kecil.
+ * - Semua kontrol bulat: toolbar berbentuk pil, port bulat, tombol tambah bulat.
+ * - Tinggi minimum 104px agar posisi port (24/52/80) tetap sejajar.
+ */
 
 export interface VeriKnotNodeData extends Record<string, unknown> {
   spec: NodeSpec;
@@ -44,6 +54,204 @@ const HTTP_METHOD_TONES: Record<string, { color: string; background: string }> =
   HEAD: { color: 'var(--method-head)', background: 'var(--method-head-soft)' },
 };
 
+const CARD_RADIUS = 18;
+const MAX_DOTS = 10;
+
+/* ------------------------------------------------------------------ */
+/* Baris detail per tipe node                                          */
+/* ------------------------------------------------------------------ */
+interface NodeDetail {
+  tag?: string;
+  text: string;
+  empty: string;
+  mono?: boolean;
+  isMethod?: boolean;
+}
+
+const str = (v: unknown): string => (v == null ? '' : String(v));
+
+function describeNode(
+  spec: NodeSpec,
+  ctx: { method: string; url: string; varsCount: number; assertionsCount: number },
+): NodeDetail {
+  const cfg = (spec.config ?? {}) as Record<string, unknown>;
+  switch (spec.type) {
+    case 'http_act':
+      return { tag: ctx.method, text: ctx.url, empty: 'No URL configured', mono: true, isMethod: true };
+    case 'cli_act':
+      return { tag: 'CLI', text: str(cfg.command), empty: 'No command configured', mono: true };
+    case 'adapter_act':
+      return {
+        tag: str(cfg.framework ?? 'junit').replace('_', ' ').toUpperCase(),
+        text: str(cfg.command) || str(cfg.cwd),
+        empty: 'Default runner',
+        mono: true,
+      };
+    case 'graphql_act':
+      return {
+        tag: 'GQL',
+        text: str(cfg.operation_name) || str(cfg.url),
+        empty: 'No endpoint configured',
+        mono: true,
+      };
+    case 'ws_act':
+      return { tag: 'WS', text: str(cfg.url), empty: 'No WebSocket URL', mono: true };
+    case 'browser_act':
+      return {
+        tag: 'E2E',
+        text: str(cfg.url) || `${Array.isArray(cfg.steps) ? cfg.steps.length : 0} steps`,
+        empty: '',
+        mono: true,
+      };
+    case 'tcp_act':
+    case 'tls_act': {
+      const host = str(cfg.host);
+      const port = str(cfg.port ?? (spec.type === 'tls_act' ? 443 : 80));
+      return {
+        tag: spec.type === 'tcp_act' ? 'TCP' : 'TLS',
+        text: host ? `${host}:${port}` : '',
+        empty: 'No host configured',
+        mono: true,
+      };
+    }
+    case 'dns_act':
+      return { tag: 'DNS', text: str(cfg.host), empty: 'No host configured', mono: true };
+    case 'delay':
+      return { text: `Wait ${str(cfg.duration_ms ?? 1000)} ms`, empty: '', mono: true };
+    case 'subflow':
+      return {
+        text: cfg.flow_id ? `Flow: ${str(cfg.flow_id)}` : '',
+        empty: 'No subflow selected',
+        mono: true,
+      };
+    case 'arrange':
+      return { text: ctx.varsCount === 1 ? '1 variable' : `${ctx.varsCount} variables`, empty: '' };
+    default:
+      // Node Assert: jumlah assertion sudah tampil di footer.
+      return { text: '', empty: ctx.assertionsCount ? '' : 'No assertions yet' };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lencana status di pojok ikon                                        */
+/* ------------------------------------------------------------------ */
+type Phase = 'idle' | 'running' | 'passed' | 'failed' | 'skipped';
+
+const PHASE_LABEL: Record<Phase, string> = {
+  idle: 'Not run',
+  running: 'Running',
+  passed: 'Passed',
+  failed: 'Failed',
+  skipped: 'Skipped',
+};
+
+const PHASE_COLOR: Record<Exclude<Phase, 'idle'>, string> = {
+  running: 'var(--accent)',
+  passed: 'var(--pass)',
+  failed: 'var(--fail)',
+  skipped: 'var(--text-faint)',
+};
+
+function StatusBadge({ phase }: { phase: Phase }) {
+  if (phase === 'idle') return null;
+  return (
+    <span
+      role="img"
+      aria-label={PHASE_LABEL[phase]}
+      title={PHASE_LABEL[phase]}
+      className="absolute -bottom-0.5 -right-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full"
+      style={{
+        background: PHASE_COLOR[phase],
+        color: 'var(--port-icon)',
+        boxShadow: '0 0 0 2.5px var(--surface-1)',
+      }}
+    >
+      {phase === 'running' && <Loader2 className="vk-spin h-2.5 w-2.5" strokeWidth={3} />}
+      {phase === 'passed' && <Check className="h-2.5 w-2.5" strokeWidth={3.5} />}
+      {phase === 'failed' && <X className="h-2.5 w-2.5" strokeWidth={3.5} />}
+      {phase === 'skipped' && <Minus className="h-2.5 w-2.5" strokeWidth={3.5} />}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Titik hasil assertion                                               */
+/* ------------------------------------------------------------------ */
+type Dot = 'pass' | 'fail' | 'idle';
+
+function AssertionDots({ results }: { results: Dot[] }) {
+  const shown = results.slice(0, MAX_DOTS);
+  const hidden = results.length - shown.length;
+  return (
+    <span className="inline-flex items-center gap-1" aria-hidden="true">
+      {shown.map((r, i) => (
+        <span
+          key={i}
+          className="h-1.5 w-1.5 rounded-full"
+          style={{
+            background:
+              r === 'pass' ? 'var(--pass)' : r === 'fail' ? 'var(--fail)' : 'var(--border-strong)',
+          }}
+        />
+      ))}
+      {hidden > 0 && (
+        <span className="ml-0.5 font-mono text-[10px] tabular-nums" style={{ color: 'var(--text-faint)' }}>
+          +{hidden}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Tombol toolbar                                                      */
+/* ------------------------------------------------------------------ */
+function ToolButton({
+  label,
+  title,
+  onClick,
+  disabled,
+  tone = 'muted',
+  danger,
+  children,
+}: {
+  label: string;
+  title: string;
+  onClick: () => void;
+  disabled?: boolean;
+  tone?: 'muted' | 'accent' | 'pending';
+  danger?: boolean;
+  children: ReactNode;
+}) {
+  const toneClass =
+    tone === 'accent'
+      ? 'text-[color:var(--accent)]'
+      : tone === 'pending'
+        ? 'text-[color:var(--pending)]'
+        : 'text-[color:var(--text-muted)]';
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      aria-label={label}
+      title={title}
+      className={`${danger
+        ? 'hover:bg-[var(--fail-soft)] hover:text-[color:var(--fail)]'
+        : 'hover:bg-[var(--surface-2)] hover:text-[color:var(--text)]'
+        } ${toneClass} inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Node                                                                */
+/* ------------------------------------------------------------------ */
 export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const [hovered, setHovered] = useState(false);
   const {
@@ -71,20 +279,13 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
   const failureSummary = failedAssertion
     ? `Expected ${failedAssertion.expected}, got ${failedAssertion.actual}`
     : runResult?.error?.replace(/\s+/g, ' ').trim() ||
-      (runResult?.output?.status_code != null
-        ? `Request failed with HTTP ${runResult.output.status_code}`
-        : 'Execution failed');
+    (runResult?.output?.status_code != null
+      ? `Request failed with HTTP ${runResult.output.status_code}`
+      : 'Execution failed');
 
   const assertionsCount = spec.assertions?.length ?? 0;
-  const passedAssertions = runResult
-    ? runResult.assertions.filter((a) => a.passed).length
-    : 0;
+  const passedAssertions = runResult ? runResult.assertions.filter((a) => a.passed).length : 0;
   const totalRunAssertions = runResult?.assertions.length ?? 0;
-
-  const showFooter =
-    assertionsCount > 0 ||
-    (runResult !== undefined && totalRunAssertions > 0) ||
-    runResult !== undefined;
 
   const method = String(spec.config?.method ?? 'GET');
   const methodTone = HTTP_METHOD_TONES[method.toUpperCase()] ?? HTTP_METHOD_TONES.GET;
@@ -96,473 +297,231 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
       ? Object.keys(spec.config.vars as Record<string, unknown>).length
       : 0;
 
+  const detail = describeNode(spec, { method, url, varsCount, assertionsCount });
+  const detailLine = detail.text || detail.empty;
+
+  const phase: Phase = isRunning
+    ? 'running'
+    : status === 'PASSED'
+      ? 'passed'
+      : isFailed
+        ? 'failed'
+        : status
+          ? 'skipped'
+          : 'idle';
+
+  /* --- hasil assertion --- */
+  const dots: Dot[] =
+    runResult && totalRunAssertions > 0
+      ? runResult.assertions.map((a) => (a.passed ? 'pass' : 'fail'))
+      : Array.from({ length: assertionsCount }, () => 'idle');
+  const hasRunResults = Boolean(runResult && totalRunAssertions > 0);
+  const tallyLabel = hasRunResults
+    ? `${passedAssertions} of ${totalRunAssertions} passed`
+    : assertionsCount === 1
+      ? '1 assertion'
+      : `${assertionsCount} assertions`;
+  const tallyFailed = hasRunResults && passedAssertions < totalRunAssertions;
+  const showTally = !isFailed && dots.length > 0;
+  const showDuration = Boolean(runResult) && !isRunning && runResult?.duration_ms != null;
+
+  /* --- tampilan kartu --- */
   const borderColor = isFailed
     ? 'var(--fail)'
     : isRunning
-    ? 'var(--accent)'
-    : status === 'PASSED'
-    ? 'var(--pass)'
-    : selected
-    ? 'var(--border-strong)'
-    : 'var(--border)';
+      ? 'var(--accent)'
+      : status === 'PASSED'
+        ? 'color-mix(in srgb, var(--pass) 50%, var(--border))'
+        : selected
+          ? 'var(--border-strong)'
+          : 'var(--border)';
 
   const ringShadow = selected
     ? 'var(--shadow-selected-node)'
-    : status === 'PASSED'
-    ? '0 0 0 2px var(--pass-soft)'
-    : status === 'FAILED' || status === 'ERROR'
-    ? '0 0 0 2px var(--fail-soft)'
-    : hovered
-    ? 'var(--shadow-node-hover)'
-    : 'var(--shadow-node)';
+    : isFailed
+      ? '0 0 0 3px var(--fail-soft)'
+      : hovered
+        ? 'var(--shadow-node-hover)'
+        : 'var(--shadow-node)';
 
   return (
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="vk-node-frame relative select-none"
+      className="relative select-none"
       style={{
         width: 280,
         minHeight: 112,
         opacity: disabled ? 0.55 : 1,
-        transition: 'box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out)',
+        transition:
+          'box-shadow var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out)',
       }}
     >
-      {/* Floating Hover / Select Toolbar */}
+      {/* Toolbar berbentuk pil, di tengah atas node */}
       {!readOnly && (hovered || selected) && (
         <div
-          className="vk-node-toolbar nodrag nopan absolute -top-9 right-0 flex items-center gap-1 border px-1 py-1"
+          className="nodrag nopan absolute -top-11 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border p-1"
           style={{
-            zIndex: 'var(--z-toolbar)',
+            zIndex: 'var(--z-toolbar)' as unknown as number,
             background: 'var(--surface-1)',
             borderColor: 'var(--border)',
-            borderRadius: 'var(--radius-control)',
-            boxShadow: 'var(--shadow-node)',
+            boxShadow: 'var(--shadow-float, var(--shadow-node))',
           }}
         >
           {onRunNode && (
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRunNode(spec.id);
-              }}
-              aria-label={`Run step ${spec.id}`}
+            <ToolButton
+              label={`Run step ${spec.id}`}
               title="Run this step"
-              className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80 disabled:opacity-50"
-              style={{ color: 'var(--accent)' }}
+              tone="accent"
+              disabled={isRunning}
+              onClick={() => onRunNode(spec.id)}
             >
               {isRunning ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Play className="h-3.5 w-3.5" />
+                <Play className="h-3.5 w-3.5" fill="currentColor" />
               )}
-            </button>
+            </ToolButton>
           )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleDisableNode?.(spec.id);
-            }}
-            aria-label={disabled ? `Enable ${spec.id}` : `Disable ${spec.id}`}
+          <ToolButton
+            label={disabled ? `Enable ${spec.id}` : `Disable ${spec.id}`}
             title={disabled ? 'Enable step' : 'Disable step'}
-            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
-            style={{ color: disabled ? 'var(--pending)' : 'var(--text-muted)' }}
+            tone={disabled ? 'pending' : 'muted'}
+            onClick={() => onToggleDisableNode?.(spec.id)}
           >
             <Power className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDuplicateNode?.(spec.id);
-            }}
-            aria-label={`Duplicate ${spec.id}`}
+          </ToolButton>
+          <ToolButton
+            label={`Duplicate ${spec.id}`}
             title="Duplicate (Ctrl/Cmd+D)"
-            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
-            style={{ color: 'var(--text-muted)' }}
+            onClick={() => onDuplicateNode?.(spec.id)}
           >
             <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onExpandNode?.(spec.id);
-            }}
-            aria-label={`Expand ${spec.id}`}
+          </ToolButton>
+          <ToolButton
+            label={`Expand ${spec.id}`}
             title="Open detailed view"
-            className="inline-flex h-7 w-7 items-center justify-center transition-colors hover:opacity-80"
-            style={{ color: 'var(--text-muted)' }}
+            onClick={() => onExpandNode?.(spec.id)}
           >
             <Maximize2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDeleteNode?.(spec.id);
-            }}
-            aria-label={`Delete ${spec.id}`}
+          </ToolButton>
+          <span aria-hidden="true" className="mx-1 h-4 w-px" style={{ background: 'var(--border)' }} />
+          <ToolButton
+            danger
+            label={`Delete ${spec.id}`}
             title="Delete (Del)"
-            className="vk-node-toolbar-delete ml-1 inline-flex h-7 w-7 items-center justify-center border-l pl-1 transition-colors"
-            style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+            onClick={() => onDeleteNode?.(spec.id)}
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </ToolButton>
         </div>
       )}
 
-      {/* Main Card Surface */}
+      {/* Kartu */}
       <div
-        className={`vk-node-card relative flex min-h-[104px] flex-col justify-between border px-3 py-3 ${
-          isRunning ? 'vk-node-running' : ''
-        }`}
+        className={`relative flex min-h-[104px] flex-col justify-center gap-2.5 px-3.5 py-3.5 ${isRunning ? 'vk-node-running' : ''
+          }`}
         style={{
           background: 'var(--surface-1)',
-          borderColor,
-          borderWidth: isFailed ? 2 : selected || status ? 1.5 : 1,
-          borderRadius: 'var(--radius-node)',
+          border: `${isFailed ? 1.5 : 1}px ${disabled ? 'dashed' : 'solid'} ${borderColor}`,
+          borderRadius: CARD_RADIUS,
           boxShadow: ringShadow,
         }}
       >
-        <span
-          aria-hidden="true"
-          className="absolute inset-y-0 left-0 w-[3px] rounded-l"
-          style={{ background: isFailed ? 'var(--fail)' : typeColor }}
-        />
-
-        {/* Top-Right Status Badge (hidden when idle) */}
-        {(isRunning || status) && (
-          <div
-            className="absolute -right-2 -top-2 z-10 flex items-center gap-1"
-          >
-            {status === 'PASSED' && !isRunning && runResult && (
-              <span
-                className="border px-1 font-mono text-[10px] leading-[14px] tabular-nums"
-                title={`Completed in ${runResult.duration_ms}ms`}
-                style={{
-                  background: 'var(--surface-1)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text-muted)',
-                  borderRadius: 'var(--radius-chip)',
-                }}
-              >
-                {runResult.duration_ms}ms
-              </span>
-            )}
-            <span
-              role="img"
-              aria-label={
-                isRunning
-                  ? 'Running'
-                  : status === 'PASSED'
-                  ? 'Passed'
-                  : isFailed
-                  ? 'Failed'
-                  : 'Skipped'
-              }
-              title={isRunning ? 'Running' : status}
-              className="flex h-[18px] w-[18px] items-center justify-center rounded-full border-2"
-              style={{
-                borderColor: 'var(--surface-1)',
-                background: isRunning
-                  ? 'var(--accent)'
-                  : status === 'PASSED'
-                  ? 'var(--pass)'
-                  : isFailed
-                  ? 'var(--fail)'
-                  : 'var(--text-faint)',
-                color: 'var(--port-icon)',
-              }}
+        {/* Header: ikon bulat + teks */}
+        <div className="flex items-center gap-3">
+          <div className="relative h-10 w-10 shrink-0">
+            <div
+              className="flex h-full w-full items-center justify-center rounded-full"
+              style={{ background: typeColorSoft, color: typeColor }}
             >
-              {isRunning ? (
-                <Loader2 className="vk-spin h-2.5 w-2.5" />
-              ) : status === 'PASSED' ? (
-                <Check className="h-2.5 w-2.5" strokeWidth={3} />
-              ) : isFailed ? (
-                <AlertCircle className="h-3 w-3" strokeWidth={3} />
-              ) : (
-                <Minus className="h-2.5 w-2.5" strokeWidth={3} />
-              )}
-            </span>
-          </div>
-        )}
-
-        {/* Top Row: 32px Icon Tile + Title & Subtitle */}
-        <div className="vk-node-heading flex items-start gap-2.5">
-          <div
-            className="vk-node-icon flex h-8 w-8 shrink-0 items-center justify-center"
-            style={{
-              background: typeColorSoft,
-              color: typeColor,
-              borderRadius: 'var(--radius-control)',
-            }}
-          >
-            <Icon className="h-[18px] w-[18px]" />
+              <Icon className="h-5 w-5" />
+            </div>
+            <StatusBadge phase={phase} />
           </div>
 
-          <div className="min-w-0 flex-1 pt-0.5">
+          <div className="min-w-0 flex-1">
             {showTypeLabel && (
               <div
-                className="vk-node-type mb-0.5 text-[10px] font-semibold uppercase tracking-[0.08em]"
+                className="truncate text-[11px] font-medium leading-none"
                 style={{ color: typeColor }}
               >
                 {meta.label}
               </div>
             )}
             <div
-              className="vk-node-title truncate text-[14px] font-semibold leading-tight"
+              className={`truncate text-[14px] font-semibold leading-snug ${showTypeLabel ? 'mt-1' : ''}`}
               style={{ color: 'var(--text)' }}
               title={spec.name || spec.id}
             >
               {spec.name || spec.id}
             </div>
 
-            {spec.type === 'http_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
+            {detailLine && (
+              <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
+                {detail.tag && (
+                  <span
+                    className="shrink-0 font-mono text-[11px] font-semibold"
+                    style={{ color: detail.isMethod ? methodTone.color : 'var(--text-muted)' }}
+                  >
+                    {detail.tag}
+                  </span>
+                )}
                 <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: methodTone.background,
-                    color: methodTone.color,
-                    borderRadius: 'var(--radius-chip)',
-                  }}
+                  className={`truncate text-[12px] ${detail.mono ? 'font-mono' : ''}`}
+                  style={{ color: detail.text ? 'var(--text-muted)' : 'var(--text-faint)' }}
+                  title={detail.text}
                 >
-                  {method}
+                  {detailLine}
                 </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={url}
-                >
-                  {url || 'No URL configured'}
-                </span>
-              </div>
-            ) : spec.type === 'cli_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  CLI
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={String(spec.config?.command ?? '')}
-                >
-                  {String(spec.config?.command ?? '') || 'No command configured'}
-                </span>
-              </div>
-            ) : spec.type === 'adapter_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  {String(spec.config?.framework ?? 'junit')
-                    .replace('_', ' ')
-                    .toUpperCase()}
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={String(spec.config?.command || spec.config?.cwd || '')}
-                >
-                  {String(spec.config?.command ?? '') ||
-                    String(spec.config?.cwd ?? '') ||
-                    'Default runner'}
-                </span>
-              </div>
-            ) : spec.type === 'graphql_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  GQL
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={String(spec.config?.url ?? '')}
-                >
-                  {String(spec.config?.operation_name ?? '') ||
-                    String(spec.config?.url ?? '') ||
-                    'No endpoint configured'}
-                </span>
-              </div>
-            ) : spec.type === 'ws_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  WS
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={String(spec.config?.url ?? '')}
-                >
-                  {String(spec.config?.url ?? '') || 'No WebSocket URL'}
-                </span>
-              </div>
-            ) : spec.type === 'browser_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  E2E
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title={String(spec.config?.url ?? '')}
-                >
-                  {String(spec.config?.url ?? '') ||
-                    `${Array.isArray(spec.config?.steps) ? spec.config.steps.length : 0} steps`}
-                </span>
-              </div>
-            ) : spec.type === 'delay' ? (
-              <p className="mt-1 truncate font-mono text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                Wait {String(spec.config?.duration_ms ?? 1000)} ms
-              </p>
-            ) : spec.type === 'subflow' ? (
-              <p className="mt-1 truncate font-mono text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                {spec.config?.flow_id ? `Flow: ${String(spec.config.flow_id)}` : 'No subflow selected'}
-              </p>
-            ) : spec.type === 'tcp_act' || spec.type === 'tls_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  {spec.type === 'tcp_act' ? 'TCP' : 'TLS'}
-                </span>
-                <span
-                  className="truncate font-mono text-[12px] tabular-nums"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  {String(spec.config?.host ?? '')
-                    ? `${String(spec.config?.host)}:${String(spec.config?.port ?? (spec.type === 'tls_act' ? 443 : 80))}`
-                    : 'No host configured'}
-                </span>
-              </div>
-            ) : spec.type === 'dns_act' ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[12px]">
-                <span
-                  className="shrink-0 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none"
-                  style={{
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-muted)',
-                    borderRadius: 'var(--radius-chip)',
-                  }}
-                >
-                  DNS
-                </span>
-                <span
-                  className="truncate font-mono text-[12px]"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  {String(spec.config?.host ?? '') || 'No host configured'}
-                </span>
-              </div>
-            ) : spec.type === 'arrange' ? (
-              <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                {varsCount === 1 ? '1 variable' : `${varsCount} variables`}
-              </div>
-            ) : (
-              <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                {assertionsCount === 1 ? '1 assertion' : `${assertionsCount} assertions`}
               </div>
             )}
           </div>
         </div>
 
+        {/* Gagal: ringkasan di dalam blok lembut */}
         {isFailed && runResult ? (
           <div
-            className="vk-node-failure mt-2 flex min-w-0 items-center border-t pt-1.5 font-mono text-[11px]"
-            style={{ borderColor: 'var(--fail-soft)', color: 'var(--fail-strong)' }}
+            className="flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5"
+            style={{ background: 'var(--fail-soft)', color: 'var(--fail-strong)' }}
             title={failureSummary}
           >
-            <span className="truncate">{failureSummary}</span>
-          </div>
-        ) : showFooter ? (
-          <div className="vk-node-footer mt-2.5 flex items-center justify-between gap-2 pt-0.5">
-            {runResult && totalRunAssertions > 0 ? (
-              <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-medium tabular-nums"
-                style={{
-                  background:
-                    passedAssertions === totalRunAssertions ? 'var(--pass-soft)' : 'var(--fail-soft)',
-                  color:
-                    passedAssertions === totalRunAssertions
-                      ? 'var(--pass-strong)'
-                      : 'var(--fail-strong)',
-                  borderRadius: 'var(--radius-chip)',
-                }}
-              >
-                <ShieldCheck className="h-3 w-3" />
-                {passedAssertions}/{totalRunAssertions} passed
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{failureSummary}</span>
+            {showDuration && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-80">
+                {runResult.duration_ms}ms
               </span>
-            ) : assertionsCount > 0 ? (
-              <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-medium tabular-nums"
-                style={{
-                  background: 'var(--surface-2)',
-                  color: 'var(--text-muted)',
-                  borderRadius: 'var(--radius-chip)',
-                }}
-              >
-                <ShieldCheck className="h-3 w-3" />
-                {assertionsCount === 1 ? '1 assertion' : `${assertionsCount} assertions`}
+            )}
+          </div>
+        ) : showTally || showDuration ? (
+          <div className="flex items-center justify-between gap-2 pl-[52px]">
+            {showTally ? (
+              <span className="inline-flex min-w-0 items-center gap-2" title={tallyLabel}>
+                <AssertionDots results={dots} />
+                <span
+                  className="truncate text-[12px] tabular-nums"
+                  style={{ color: tallyFailed ? 'var(--fail-strong)' : 'var(--text-muted)' }}
+                >
+                  {tallyLabel}
+                </span>
               </span>
             ) : (
               <span />
             )}
-
-            {runResult && status !== 'PASSED' && (
+            {showDuration && (
               <span
-                className="font-mono text-[12px] tabular-nums"
-                style={{ color: 'var(--text-muted)' }}
+                className="shrink-0 font-mono text-[11px] tabular-nums"
+                style={{ color: 'var(--text-faint)' }}
               >
-                {runResult.duration_ms}ms
+                {runResult?.duration_ms}ms
               </span>
             )}
           </div>
         ) : null}
       </div>
 
-      {/* Input Handle (Left, aligned center) */}
+      {/* Port input: lingkaran kosong di tepi kiri */}
       <Handle
         type="target"
         position={Position.Left}
@@ -588,19 +547,17 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
             width: 12,
             height: 12,
             borderRadius: '9999px',
-            background: 'var(--surface-2)',
-            border: '1.5px solid var(--surface-1)',
-            boxShadow: '0 0 0 1.5px var(--border-strong)',
+            background: 'var(--surface-1)',
+            border: '2px solid var(--border-strong)',
             pointerEvents: 'none',
           }}
         />
       </Handle>
 
-      {/* Output Handles (Right, fixed shared offsets: 24, 52, 80) */}
+      {/* Port output: terhubung = terisi, belum = kosong */}
       {OUTPUT_PORTS.map((port) => {
         const isConnected = connectedPorts.includes(port.id);
-        const PortIcon =
-          port.id === 'pass' ? Check : port.id === 'fail' ? X : Infinity;
+        const PortIcon = port.id === 'pass' ? Check : port.id === 'fail' ? X : InfinityIcon;
 
         return (
           <div key={port.id}>
@@ -610,7 +567,8 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               position={Position.Right}
               className="vk-handle"
               aria-label={`${port.label} output port for ${spec.name || spec.id}`}
-              title={`${port.label} output port for ${spec.name || spec.id}`}
+              title={`${port.label} output port for ${spec.name || spec.id}${isConnected ? '' : ' (not connected)'
+                }`}
               style={{
                 top: port.topPx,
                 right: -14,
@@ -625,31 +583,35 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               }}
             >
               <span
-                className="vk-handle-dot"
+                className="vk-handle-dot flex items-center justify-center"
                 style={{
-                  width: 12,
-                  height: 12,
+                  width: 16,
+                  height: 16,
                   borderRadius: '9999px',
-                  background: port.colorVar,
-                  border: '1.5px solid var(--surface-1)',
-                  boxShadow: `0 0 0 1px ${port.colorVar}`,
-                  color: 'var(--port-icon)',
+                  background: isConnected ? port.colorVar : 'var(--surface-1)',
+                  border: `2px solid ${port.colorVar}`,
+                  color: isConnected ? 'var(--port-icon)' : port.colorVar,
                   pointerEvents: 'none',
                 }}
               >
-                <PortIcon className="h-2 w-2" strokeWidth={2.5} />
+                <PortIcon className="h-2 w-2" strokeWidth={3.5} />
               </span>
             </Handle>
 
             {!readOnly && !isConnected && hovered && (
               <div
-                className="pointer-events-none absolute"
+                className="pointer-events-none absolute flex items-center"
                 style={{
                   top: port.topPx,
-                  left: 'calc(100% + 18px)',
+                  left: 'calc(100% + 12px)',
                   transform: 'translateY(-50%)',
                 }}
               >
+                <span
+                  aria-hidden="true"
+                  className="h-0 w-3 border-t border-dashed"
+                  style={{ borderColor: port.colorVar }}
+                />
                 <button
                   type="button"
                   onClick={(e) => {
@@ -658,14 +620,14 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
                   }}
                   aria-label={`Add step connected to ${port.label} port`}
                   title={`Add step on ${port.label}`}
-                  className="nodrag nopan pointer-events-auto inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors"
+                  className="nodrag nopan pointer-events-auto ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-dashed transition-colors hover:bg-[var(--surface-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                   style={{
                     background: 'var(--surface-1)',
                     borderColor: port.colorVar,
                     color: port.colorVar,
                   }}
                 >
-                  <Plus className="h-2.5 w-2.5" />
+                  <Plus className="h-3 w-3" />
                 </button>
               </div>
             )}
