@@ -8,13 +8,15 @@ use std::sync::Arc;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 use veriknot_core::{
-    builtin_templates, find_template, import_curl, import_openapi, parse_flow_yaml, validate_flow,
-    RunStatus,
+    builtin_templates, find_template, import_curl, import_har, import_openapi, import_postman,
+    parse_flow_yaml, validate_flow, FlowRunResult, RunStatus,
 };
 use veriknot_runners::{FlowExecutor, NetworkPolicy};
 use veriknot_scheduler::Scheduler;
 use veriknot_server::AppState;
 use veriknot_storage::{RetentionPolicy, Storage};
+
+mod mcp;
 
 const SEED_FLOW_YAML: &str = include_str!("../../../examples/http-health.veriknot.yaml");
 
@@ -83,6 +85,9 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         json: bool,
+        /// Output format: text, json, or markdown-summary
+        #[arg(long, default_value = "text")]
+        format: String,
         /// Override environment variables (KEY=VALUE)
         #[arg(long = "env", value_name = "KEY=VALUE")]
         env_vars: Vec<String>,
@@ -101,13 +106,23 @@ enum Commands {
         #[arg(long)]
         list: bool,
     },
-    /// Import a cURL command file or OpenAPI 3.x spec into .veriknot.yaml
+    /// Import a cURL, OpenAPI 3.x, Postman v2.1, or HAR file into .veriknot.yaml
     Import {
-        file: PathBuf,
+        /// Format ('curl', 'openapi', 'postman', 'har') OR input file path when using --format
+        file_or_format: PathBuf,
+        /// Input file path when the first argument is a format (e.g. `veriknot import postman col.json`)
+        target: Option<PathBuf>,
         #[arg(long, default_value = "curl")]
         format: String,
         #[arg(short, long)]
         output: Option<PathBuf>,
+    },
+    /// Start a built-in Model Context Protocol (MCP) stdio server for AI coding agents
+    Mcp {
+        #[arg(long, default_value = "sqlite://veriknot.db")]
+        db: String,
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
     },
 }
 
@@ -243,6 +258,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
         Commands::Run {
             file,
             json,
+            format,
             env_vars,
         } => {
             let content = std::fs::read_to_string(&file)
@@ -258,24 +274,39 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             let executor = FlowExecutor::new();
             let result = executor.execute(&flow, env, HashMap::new()).await?;
 
-            if json {
-                println!("{}", serde_json::to_string_pretty(&result)?);
+            let fmt = if json {
+                "json"
             } else {
-                println!(
-                    "Flow '{}' [{}] — {:?} ({} ms)",
-                    flow.name, result.flow_id, result.status, result.duration_ms
-                );
-                for node in &result.nodes {
+                format.trim()
+            };
+            match fmt.to_ascii_lowercase().as_str() {
+                "json" => println!("{}", serde_json::to_string_pretty(&result)?),
+                "markdown-summary" | "markdown" => {
+                    println!("{}", format_markdown_summary(&flow.name, &result));
+                }
+                _ => {
                     println!(
-                        "  - {} ({}) => {:?} [{} ms, attempts: {}]",
-                        node.node_id, node.node_type, node.status, node.duration_ms, node.attempts
+                        "Flow '{}' [{}] — {:?} ({} ms)",
+                        flow.name, result.flow_id, result.status, result.duration_ms
                     );
-                    for a in &node.assertions {
-                        let mark = if a.passed { "PASS" } else { "FAIL" };
-                        println!("      [{mark}] {}: {}", a.assertion_type, a.message);
-                    }
-                    if let Some(err) = &node.error {
-                        println!("      [ERROR] {err}");
+                    for node in &result.nodes {
+                        let teardown_tag = if node.teardown { " [teardown]" } else { "" };
+                        println!(
+                            "  - {} ({}){} => {:?} [{} ms, attempts: {}]",
+                            node.node_id,
+                            node.node_type,
+                            teardown_tag,
+                            node.status,
+                            node.duration_ms,
+                            node.attempts
+                        );
+                        for a in &node.assertions {
+                            let mark = if a.passed { "PASS" } else { "FAIL" };
+                            println!("      [{mark}] {}: {}", a.assertion_type, a.message);
+                        }
+                        if let Some(err) = &node.error {
+                            println!("      [ERROR] {err}");
+                        }
                     }
                 }
             }
@@ -310,16 +341,26 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Import {
-            file,
+            file_or_format,
+            target,
             format,
             output,
         } => {
-            let content = std::fs::read_to_string(&file)
-                .with_context(|| format!("Failed to read {}", file.display()))?;
-            let spec = match format.trim().to_ascii_lowercase().as_str() {
+            let (resolved_format, resolved_file) = if let Some(t) = target {
+                (file_or_format.to_string_lossy().to_string(), t)
+            } else {
+                (format, file_or_format)
+            };
+            let content = std::fs::read_to_string(&resolved_file)
+                .with_context(|| format!("Failed to read {}", resolved_file.display()))?;
+            let spec = match resolved_format.trim().to_ascii_lowercase().as_str() {
                 "curl" => import_curl(&content)?,
                 "openapi" => import_openapi(&content, 20)?,
-                other => anyhow::bail!("Unsupported format '{other}'. Use 'curl' or 'openapi'."),
+                "postman" => import_postman(&content)?,
+                "har" => import_har(&content, 30)?,
+                other => anyhow::bail!(
+                    "Unsupported format '{other}'. Use 'curl', 'openapi', 'postman', or 'har'."
+                ),
             };
             validate_flow(&spec)?;
             let yaml = serde_yaml::to_string(&spec)?;
@@ -340,6 +381,10 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             } else {
                 print!("{yaml}");
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Mcp { db, dir } => {
+            mcp::run_mcp_stdio(dir, db).await?;
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -373,6 +418,62 @@ fn init_flow_file(output: &std::path::Path, template: &str, force: bool) -> Resu
     std::fs::write(output, content)
         .with_context(|| format!("Failed to write {}", output.display()))?;
     Ok(content)
+}
+
+fn format_markdown_summary(flow_name: &str, result: &FlowRunResult) -> String {
+    let badge = match result.status {
+        RunStatus::Passed => "✅ PASSED",
+        RunStatus::Failed => "❌ FAILED",
+        RunStatus::Error => "⚠️ ERROR",
+        RunStatus::Skipped => "⏭️ SKIPPED",
+    };
+    let mut out = format!(
+        "### VeriKnot AAA Summary: {flow_name} (`{}`)\n\n**Result:** {badge} · **Duration:** {} ms\n\n| Step | Type | Status | Latency | Details |\n|---|---|---|---|---|\n",
+        result.flow_id, result.duration_ms
+    );
+
+    for node in &result.nodes {
+        let step_label = if node.teardown {
+            format!("`{}` *(finally)*", node.node_id)
+        } else {
+            format!("`{}`", node.node_id)
+        };
+        let status_label = match node.status {
+            RunStatus::Passed => "✅ PASSED",
+            RunStatus::Failed => "❌ FAILED",
+            RunStatus::Error => "⚠️ ERROR",
+            RunStatus::Skipped => "⏭️ SKIPPED",
+        };
+        let mut details = Vec::new();
+        for a in &node.assertions {
+            if !a.passed {
+                details.push(format!(
+                    "**{}**: expected `{}`, got `{}`",
+                    a.assertion_type,
+                    a.expected.replace('|', "\\|"),
+                    a.actual.replace('|', "\\|")
+                ));
+            }
+        }
+        if let Some(err) = &node.error {
+            details.push(err.replace('|', "\\|").replace('\n', " "));
+        }
+        let detail_str = if details.is_empty() {
+            let passed_count = node.assertions.iter().filter(|a| a.passed).count();
+            if passed_count > 0 {
+                format!("{passed_count} assertion(s) passed")
+            } else {
+                "—".to_string()
+            }
+        } else {
+            details.join("; ")
+        };
+        out.push_str(&format!(
+            "| {step_label} | `{}` | {status_label} | {} ms | {detail_str} |\n",
+            node.node_type, node.duration_ms
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -415,5 +516,57 @@ mod tests {
         assert!(init_flow_file(&dir.join("bad.yaml"), "unknown-tpl", false).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_summary_renders_steps_and_failures() {
+        let result: FlowRunResult = serde_json::from_value(serde_json::json!({
+            "run_id": "r1",
+            "flow_id": "checkout-flow",
+            "status": "FAILED",
+            "duration_ms": 210,
+            "started_at": "2026-12-13T00:00:00Z",
+            "finished_at": "2026-12-13T00:00:00Z",
+            "nodes": [
+                {
+                    "node_id": "charge",
+                    "node_type": "http_act",
+                    "status": "FAILED",
+                    "teardown": false,
+                    "duration_ms": 150,
+                    "attempts": 1,
+                    "output": null,
+                    "extracted": {},
+                    "assertions": [{
+                        "rule_id": null,
+                        "assertion_type": "status_code",
+                        "target": "status",
+                        "passed": false,
+                        "expected": "200",
+                        "actual": "500",
+                        "message": "status mismatch"
+                    }],
+                    "error": null
+                },
+                {
+                    "node_id": "cleanup",
+                    "node_type": "cli_act",
+                    "status": "PASSED",
+                    "teardown": true,
+                    "duration_ms": 60,
+                    "attempts": 1,
+                    "output": null,
+                    "extracted": {},
+                    "assertions": [],
+                    "error": null
+                }
+            ]
+        }))
+        .unwrap();
+        let md = format_markdown_summary("Checkout Flow", &result);
+        assert!(md.contains("❌ FAILED"));
+        assert!(md.contains("`charge`"));
+        assert!(md.contains("`cleanup` *(finally)*"));
+        assert!(md.contains("expected `200`, got `500`"));
     }
 }
