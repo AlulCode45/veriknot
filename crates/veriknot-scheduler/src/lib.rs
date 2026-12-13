@@ -10,7 +10,7 @@ use uuid::Uuid;
 use veriknot_core::{parse_flow_yaml, FlowRunResult, FlowSpec, RunEvent, RunStatus};
 use veriknot_notify::{build_notifier, evaluate_alert_transition, AlertEventType, AlertPayload};
 use veriknot_runners::{FlowExecutor, FlowResolver};
-use veriknot_storage::{Storage, StoredAlertEvent};
+use veriknot_storage::{RetentionPolicy, Storage, StoredAlertEvent};
 
 pub mod sync;
 pub use sync::{sync_dir_once, watch_flows_dir, DirSyncState, SyncReport};
@@ -61,7 +61,7 @@ pub struct Scheduler {
     executor: Arc<FlowExecutor>,
     running_flows: Arc<Mutex<HashSet<String>>>,
     concurrency: Arc<Semaphore>,
-    retention_days: i64,
+    retention_policy: RetentionPolicy,
 }
 
 impl Scheduler {
@@ -71,12 +71,24 @@ impl Scheduler {
             executor,
             running_flows: Arc::new(Mutex::new(HashSet::new())),
             concurrency: Arc::new(Semaphore::new(max_concurrency.max(1))),
-            retention_days: 30,
+            retention_policy: RetentionPolicy::default(),
         }
     }
 
     pub fn with_retention_days(mut self, days: i64) -> Self {
-        self.retention_days = days.max(1);
+        let clamped = days.max(1);
+        self.retention_policy = RetentionPolicy {
+            passed_days: clamped,
+            failed_days: clamped,
+        };
+        self
+    }
+
+    pub fn with_retention_policy(mut self, policy: RetentionPolicy) -> Self {
+        self.retention_policy = RetentionPolicy {
+            passed_days: policy.passed_days.max(1),
+            failed_days: policy.failed_days.max(1),
+        };
         self
     }
 
@@ -346,8 +358,21 @@ impl Scheduler {
                 _ = ticker.tick() => {
                     let now = Utc::now();
                     if (now - last_prune).num_seconds() >= 3600 {
-                        if let Err(e) = self.storage.prune_old_runs(self.retention_days).await {
-                            error!("Retention prune error: {e}");
+                        match self.storage.prune_runs(self.retention_policy).await {
+                            Ok(report) => {
+                                if report.deleted_passed_runs > 0
+                                    || report.deleted_failed_runs > 0
+                                    || report.deleted_alert_events > 0
+                                {
+                                    info!(
+                                        passed = report.deleted_passed_runs,
+                                        failed = report.deleted_failed_runs,
+                                        alerts = report.deleted_alert_events,
+                                        "Pruned old runs and ran SQLite maintenance"
+                                    );
+                                }
+                            }
+                            Err(e) => error!("Retention prune error: {e}"),
                         }
                         last_prune = now;
                     }

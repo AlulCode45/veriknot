@@ -204,6 +204,30 @@ pub struct StoredEnvironmentPublic {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Retention windows (in days) for run history pruning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetentionPolicy {
+    pub passed_days: i64,
+    pub failed_days: i64,
+}
+
+impl Default for RetentionPolicy {
+    fn default() -> Self {
+        Self {
+            passed_days: 7,
+            failed_days: 30,
+        }
+    }
+}
+
+/// Summary of rows removed by [`Storage::prune_runs`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PruneReport {
+    pub deleted_passed_runs: u64,
+    pub deleted_failed_runs: u64,
+    pub deleted_alert_events: u64,
+}
+
 /// SQLite (WAL) persistence layer for flows, runs, environments vault, and alerting state.
 #[derive(Clone)]
 pub struct Storage {
@@ -623,6 +647,51 @@ impl Storage {
             .execute(&self.pool)
             .await?;
         Ok(res.rows_affected())
+    }
+
+    /// Prune old run records using separate retention windows for passed vs failed/error runs,
+    /// clean up orphaned alert events, and run lightweight SQLite WAL/vacuum maintenance.
+    pub async fn prune_runs(&self, policy: RetentionPolicy) -> Result<PruneReport> {
+        let passed_cutoff = (Utc::now() - Duration::days(policy.passed_days.max(1))).to_rfc3339();
+        let failed_cutoff = (Utc::now() - Duration::days(policy.failed_days.max(1))).to_rfc3339();
+
+        let passed_res = sqlx::query(
+            "DELETE FROM flow_runs WHERE UPPER(status) = 'PASSED' AND started_at < ?1",
+        )
+        .bind(&passed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        let failed_res = sqlx::query(
+            "DELETE FROM flow_runs WHERE UPPER(status) != 'PASSED' AND started_at < ?1",
+        )
+        .bind(&failed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        let alert_res = sqlx::query(
+            "DELETE FROM alert_events WHERE sent_at < ?1 AND flow_run_id NOT IN (SELECT id FROM flow_runs)",
+        )
+        .bind(&failed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        // Lightweight maintenance to keep WAL & freelist pages bounded without blocking
+        let _ = sqlx::query("PRAGMA incremental_vacuum(200);")
+            .execute(&self.pool)
+            .await;
+        let _ = sqlx::query("PRAGMA wal_checkpoint(PASSIVE);")
+            .execute(&self.pool)
+            .await;
+        let _ = sqlx::query("PRAGMA optimize;")
+            .execute(&self.pool)
+            .await;
+
+        Ok(PruneReport {
+            deleted_passed_runs: passed_res.rows_affected(),
+            deleted_failed_runs: failed_res.rows_affected(),
+            deleted_alert_events: alert_res.rows_affected(),
+        })
     }
 
     pub async fn get_flow_metrics(&self, flow_id: &str, window_hours: i64) -> Result<FlowMetrics> {
@@ -1588,6 +1657,58 @@ edges: []
         storage.save_run("cron", &old_run).await.unwrap();
         let pruned = storage.prune_old_runs(30).await.unwrap();
         assert_eq!(pruned, 1);
+    }
+
+    #[tokio::test]
+    async fn prune_runs_respects_passed_and_failed_retention_and_runs_maintenance() {
+        let storage = Storage::in_memory().await.unwrap();
+        let yaml = r#"
+schema_version: 1
+id: retention-test
+name: "Retention Test"
+nodes:
+  - id: a
+    type: http_act
+"#;
+        let spec = parse_flow_yaml(yaml).unwrap();
+        storage.upsert_flow(&spec, yaml, true).await.unwrap();
+
+        let now = Utc::now();
+        let make_run = |id: &str, status: RunStatus, age_days: i64| FlowRunResult {
+            run_id: id.into(),
+            flow_id: "retention-test".into(),
+            status,
+            duration_ms: 10,
+            started_at: now - Duration::days(age_days),
+            finished_at: now - Duration::days(age_days),
+            nodes: vec![],
+            trace_id: None,
+        };
+
+        // Passed: 3d (keep), 10d (prune with 7d)
+        storage.save_run("cron", &make_run("pass-3d", RunStatus::Passed, 3)).await.unwrap();
+        storage.save_run("cron", &make_run("pass-10d", RunStatus::Passed, 10)).await.unwrap();
+        // Failed: 10d (keep with 30d), 35d (prune with 30d)
+        storage.save_run("cron", &make_run("fail-10d", RunStatus::Failed, 10)).await.unwrap();
+        storage.save_run("cron", &make_run("fail-35d", RunStatus::Failed, 35)).await.unwrap();
+
+        let report = storage
+            .prune_runs(RetentionPolicy {
+                passed_days: 7,
+                failed_days: 30,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(report.deleted_passed_runs, 1);
+        assert_eq!(report.deleted_failed_runs, 1);
+
+        let remaining = storage.list_runs("retention-test", 10).await.unwrap();
+        let ids: Vec<&str> = remaining.iter().map(|r| r.id.as_str()).collect();
+        assert!(ids.contains(&"pass-3d"));
+        assert!(ids.contains(&"fail-10d"));
+        assert!(!ids.contains(&"pass-10d"));
+        assert!(!ids.contains(&"fail-35d"));
     }
 
     #[tokio::test]

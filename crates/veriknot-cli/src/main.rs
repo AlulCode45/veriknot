@@ -14,7 +14,7 @@ use veriknot_core::{
 use veriknot_runners::{FlowExecutor, NetworkPolicy};
 use veriknot_scheduler::Scheduler;
 use veriknot_server::AppState;
-use veriknot_storage::Storage;
+use veriknot_storage::{RetentionPolicy, Storage};
 
 const SEED_FLOW_YAML: &str = include_str!("../../../examples/http-health.veriknot.yaml");
 
@@ -62,12 +62,21 @@ enum Commands {
         /// Delete flows from SQLite when their YAML file is removed from --watch-dir
         #[arg(long)]
         watch_dir_prune: bool,
-        /// Retain run history for this many days before automatic pruning
-        #[arg(long, default_value_t = 30, env = "VERIKNOT_RETENTION_DAYS")]
-        retention_days: i64,
+        /// Retain run history for this many days before automatic pruning (overrides passed/failed defaults when set)
+        #[arg(long, env = "VERIKNOT_RETENTION_DAYS")]
+        retention_days: Option<i64>,
+        /// Retain PASSED run history for this many days before automatic pruning
+        #[arg(long, default_value_t = 7, env = "RETENTION_PASSED_DAYS")]
+        retention_passed_days: i64,
+        /// Retain FAILED/ERROR run history for this many days before automatic pruning
+        #[arg(long, default_value_t = 30, env = "RETENTION_FAILED_DAYS")]
+        retention_failed_days: i64,
         /// Emit Secure flag on session cookies (enable behind HTTPS reverse proxies)
         #[arg(long, env = "VERIKNOT_COOKIE_SECURE")]
         cookie_secure: bool,
+        /// Trusted reverse-proxy IP or CIDR for X-Forwarded-For rate-limit resolution (repeatable or comma-separated)
+        #[arg(long = "trusted-proxies", value_name = "IP_OR_CIDR", env = "VERIKNOT_TRUSTED_PROXIES", value_delimiter = ',')]
+        trusted_proxies: Vec<String>,
     },
     /// Execute a .veriknot.yaml flow once from the terminal or CI
     Run {
@@ -136,7 +145,10 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             watch_dir,
             watch_dir_prune,
             retention_days,
+            retention_passed_days,
+            retention_failed_days,
             cookie_secure,
+            trusted_proxies,
         } => {
             let storage = Arc::new(Storage::connect(&db).await?);
             if storage.list_flows().await?.is_empty() {
@@ -153,9 +165,19 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
             let executor = Arc::new(
                 FlowExecutor::with_policy(!disable_cli_runner, policy).with_resolver(resolver),
             );
+            let retention_policy = match retention_days {
+                Some(days) => RetentionPolicy {
+                    passed_days: days,
+                    failed_days: days,
+                },
+                None => RetentionPolicy {
+                    passed_days: retention_passed_days,
+                    failed_days: retention_failed_days,
+                },
+            };
             let scheduler = Arc::new(
                 Scheduler::new(storage.clone(), executor, concurrency)
-                    .with_retention_days(retention_days),
+                    .with_retention_policy(retention_policy),
             );
 
             let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -193,6 +215,7 @@ async fn run_cli(cli: Cli) -> Result<ExitCode> {
                 admin_token,
                 cors_origins,
                 cookie_secure,
+                trusted_proxies,
             };
             let server_res = veriknot_server::serve_with_options(addr, state, opts).await;
             let _ = shutdown_tx.send(true);
