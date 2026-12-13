@@ -202,8 +202,46 @@ impl FlowExecutor {
     ) -> Result<FlowRunResult> {
         let mut visited = HashSet::new();
         visited.insert(flow.id.clone());
-        self.execute_with_events_inner(flow, env, secrets, HashMap::new(), None, tx, 0, visited)
-            .await
+        let empty_pins = HashMap::new();
+        self.execute_with_events_inner(
+            flow,
+            env,
+            secrets,
+            HashMap::new(),
+            None,
+            tx,
+            0,
+            visited,
+            &empty_pins,
+            None,
+        )
+        .await
+    }
+
+    /// Execute an interactive editor run supporting pinned upstream outputs and partial sub-DAG execution up to `up_to_node`.
+    pub async fn execute_interactive(
+        &self,
+        flow: &FlowSpec,
+        env: HashMap<String, String>,
+        secrets: HashMap<String, String>,
+        pinned_outputs: &HashMap<String, NodeOutput>,
+        up_to_node: Option<&str>,
+    ) -> Result<FlowRunResult> {
+        let mut visited = HashSet::new();
+        visited.insert(flow.id.clone());
+        self.execute_with_events_inner(
+            flow,
+            env,
+            secrets,
+            HashMap::new(),
+            None,
+            None,
+            0,
+            visited,
+            pinned_outputs,
+            up_to_node,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -217,6 +255,8 @@ impl FlowExecutor {
         tx: Option<UnboundedSender<RunEvent>>,
         depth: u8,
         visited: HashSet<String>,
+        pinned_outputs: &HashMap<String, NodeOutput>,
+        up_to_node: Option<&str>,
     ) -> Result<FlowRunResult> {
         let order = validate_flow(flow)?;
         let run_id = Uuid::new_v4().to_string();
@@ -244,6 +284,26 @@ impl FlowExecutor {
                 .push((edge.from.as_str(), edge.source_port.as_str()));
         }
 
+        let allowed_nodes: Option<HashSet<String>> = if let Some(target_id) = up_to_node {
+            if !node_map.contains_key(target_id) {
+                anyhow::bail!("Node '{target_id}' not found in flow '{}'", flow.id);
+            }
+            let mut ancestors = HashSet::new();
+            let mut stack = vec![target_id];
+            while let Some(cur) = stack.pop() {
+                if ancestors.insert(cur.to_string()) {
+                    if let Some(preds) = incoming_edges.get(cur) {
+                        for (from, _) in preds {
+                            stack.push(*from);
+                        }
+                    }
+                }
+            }
+            Some(ancestors)
+        } else {
+            None
+        };
+
         let retry_policy = flow.retry_policy.clone().unwrap_or_default();
         let mut ctx = ExecutionContext::new(env, secrets);
         ctx.vars.extend(seed_vars);
@@ -256,12 +316,22 @@ impl FlowExecutor {
 
         for (index, node_id) in order.iter().enumerate() {
             let node = node_map[node_id.as_str()];
-            let reachable = match incoming_edges.get(node_id.as_str()) {
-                None => true,
-                Some(preds) if preds.is_empty() => true,
-                Some(preds) => preds.iter().any(|(from, port)| {
-                    active_ports.contains(&((*from).to_string(), (*port).to_string()))
-                }),
+            let in_partial_scope = allowed_nodes
+                .as_ref()
+                .map(|set| set.contains(node_id))
+                .unwrap_or(true);
+            let reachable = if !in_partial_scope {
+                false
+            } else if node.teardown {
+                true
+            } else {
+                match incoming_edges.get(node_id.as_str()) {
+                    None => true,
+                    Some(preds) if preds.is_empty() => true,
+                    Some(preds) => preds.iter().any(|(from, port)| {
+                        active_ports.contains(&((*from).to_string(), (*port).to_string()))
+                    }),
+                }
             };
 
             if !reachable {
@@ -271,6 +341,7 @@ impl FlowExecutor {
                     node_type: node.node_type.clone(),
                     status: RunStatus::Skipped,
                     duration_ms: 0,
+                    teardown: false,
                     attempts: 0,
                     output: None,
                     extracted: HashMap::new(),
@@ -297,9 +368,32 @@ impl FlowExecutor {
                 });
             }
 
-            let res = self
-                .execute_node_with_retry(node, &mut ctx, &retry_policy, depth, &visited)
-                .await;
+            let res = if let Some(pinned) = pinned_outputs.get(node_id) {
+                let mut out = pinned.clone();
+                if out.body_json.is_none() && !out.body.trim().is_empty() {
+                    out.body_json = serde_json::from_str(&out.body).ok();
+                }
+                let extracted = veriknot_core::extract_values(&out, &node.extract);
+                ctx.node_outputs.insert(node.id.clone(), out.clone());
+                ctx.extracted.insert(node.id.clone(), extracted.clone());
+                ctx.last_node_id = Some(node.id.clone());
+                ctx.redact_output(&mut out);
+                NodeExecutionResult {
+                    node_id: node_id.clone(),
+                    node_type: node.node_type.clone(),
+                    status: RunStatus::Passed,
+                    teardown: node.teardown,
+                    duration_ms: 0,
+                    attempts: 0,
+                    output: Some(out),
+                    extracted,
+                    assertions: Vec::new(),
+                    error: None,
+                }
+            } else {
+                self.execute_node_with_retry(node, &mut ctx, &retry_policy, depth, &visited)
+                    .await
+            };
             let status = res.status;
             if status == RunStatus::Failed || status == RunStatus::Error {
                 any_failed = true;
@@ -388,7 +482,9 @@ impl FlowExecutor {
             last_result = Some(result);
         }
 
-        last_result.expect("at least one attempt executed")
+        let mut final_res = last_result.expect("at least one attempt executed");
+        final_res.teardown = node.teardown;
+        final_res
     }
 
     async fn execute_single_attempt(
@@ -407,6 +503,7 @@ impl FlowExecutor {
                 node_type: node.node_type.clone(),
                 status: RunStatus::Error,
                 duration_ms: start.elapsed().as_millis() as u64,
+                teardown: false,
                 attempts: attempt,
                 output: None,
                 extracted: HashMap::new(),
@@ -444,6 +541,7 @@ impl FlowExecutor {
                     node_type: node.node_type.clone(),
                     status: RunStatus::Passed,
                     duration_ms: start.elapsed().as_millis() as u64,
+                    teardown: false,
                     attempts: attempt,
                     output: Some(NodeOutput::default()),
                     extracted: HashMap::new(),
@@ -468,6 +566,7 @@ impl FlowExecutor {
                     node_type: node.node_type.clone(),
                     status: RunStatus::Passed,
                     duration_ms: latency_ms,
+                    teardown: false,
                     attempts: attempt,
                     output: Some(NodeOutput {
                         latency_ms,
@@ -493,6 +592,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -506,6 +606,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -521,6 +622,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -534,6 +636,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -549,6 +652,7 @@ impl FlowExecutor {
                             node_type: node.node_type.clone(),
                             status: RunStatus::Error,
                             duration_ms: start.elapsed().as_millis() as u64,
+                            teardown: false,
                             attempts: attempt,
                             output: None,
                             extracted: HashMap::new(),
@@ -562,6 +666,7 @@ impl FlowExecutor {
                             node_type: node.node_type.clone(),
                             status: RunStatus::Error,
                             duration_ms: start.elapsed().as_millis() as u64,
+                            teardown: false,
                             attempts: attempt,
                             output: None,
                             extracted: HashMap::new(),
@@ -584,6 +689,7 @@ impl FlowExecutor {
                 let mut next_visited = visited.clone();
                 next_visited.insert(raw_flow_id.clone());
 
+                let empty_pins = HashMap::new();
                 match Box::pin(self.execute_with_events_inner(
                     &child_flow,
                     ctx.env.clone(),
@@ -593,6 +699,8 @@ impl FlowExecutor {
                     None,
                     depth + 1,
                     next_visited,
+                    &empty_pins,
+                    None,
                 ))
                 .await
                 {
@@ -638,6 +746,7 @@ impl FlowExecutor {
                                 RunStatus::Failed
                             },
                             duration_ms: start.elapsed().as_millis() as u64,
+                            teardown: false,
                             attempts: attempt,
                             output: Some(output),
                             extracted,
@@ -654,6 +763,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -680,6 +790,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -704,6 +815,7 @@ impl FlowExecutor {
                         RunStatus::Failed
                     },
                     duration_ms: start.elapsed().as_millis() as u64,
+                    teardown: false,
                     attempts: attempt,
                     output: None,
                     extracted: HashMap::new(),
@@ -739,6 +851,7 @@ impl FlowExecutor {
                             RunStatus::Failed
                         },
                         duration_ms: output.latency_ms,
+                        teardown: false,
                         attempts: attempt,
                         output: Some(output),
                         extracted,
@@ -751,6 +864,7 @@ impl FlowExecutor {
                     node_type: node.node_type.clone(),
                     status: RunStatus::Error,
                     duration_ms: start.elapsed().as_millis() as u64,
+                    teardown: false,
                     attempts: attempt,
                     output: None,
                     extracted: HashMap::new(),
@@ -803,6 +917,7 @@ impl FlowExecutor {
                                 RunStatus::Failed
                             },
                             duration_ms: output.latency_ms,
+                            teardown: false,
                             attempts: attempt,
                             output: Some(output),
                             extracted,
@@ -815,6 +930,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -830,6 +946,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -850,6 +967,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -886,6 +1004,7 @@ impl FlowExecutor {
                                 RunStatus::Failed
                             },
                             duration_ms: output.latency_ms,
+                            teardown: false,
                             attempts: attempt,
                             output: Some(output),
                             extracted,
@@ -898,6 +1017,7 @@ impl FlowExecutor {
                         node_type: node.node_type.clone(),
                         status: RunStatus::Error,
                         duration_ms: start.elapsed().as_millis() as u64,
+                        teardown: false,
                         attempts: attempt,
                         output: None,
                         extracted: HashMap::new(),
@@ -911,6 +1031,7 @@ impl FlowExecutor {
                 node_type: node.node_type.clone(),
                 status: RunStatus::Error,
                 duration_ms: start.elapsed().as_millis() as u64,
+                teardown: false,
                 attempts: attempt,
                 output: None,
                 extracted: HashMap::new(),
@@ -952,6 +1073,7 @@ impl FlowExecutor {
                         RunStatus::Failed
                     },
                     duration_ms: output.latency_ms,
+                    teardown: false,
                     attempts: attempt,
                     output: Some(output),
                     extracted,
@@ -964,6 +1086,7 @@ impl FlowExecutor {
                 node_type: node.node_type.clone(),
                 status: RunStatus::Error,
                 duration_ms: start.elapsed().as_millis() as u64,
+                teardown: false,
                 attempts: attempt,
                 output: None,
                 extracted: HashMap::new(),
@@ -998,6 +1121,7 @@ impl FlowExecutor {
                         RunStatus::Failed
                     },
                     duration_ms: output.latency_ms,
+                    teardown: false,
                     attempts: attempt,
                     output: Some(output),
                     extracted,
@@ -1010,6 +1134,7 @@ impl FlowExecutor {
                 node_type: node.node_type.clone(),
                 status: RunStatus::Error,
                 duration_ms: start.elapsed().as_millis() as u64,
+                teardown: false,
                 attempts: attempt,
                 output: None,
                 extracted: HashMap::new(),
