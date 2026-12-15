@@ -10,6 +10,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+#[cfg(feature = "embed-ui")]
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,7 +22,8 @@ use tokio::net::TcpListener;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use veriknot_core::{
-    import_curl, import_openapi, parse_flow_yaml, validate_flow, RunEvent,
+    import_curl, import_har, import_openapi, import_postman, parse_flow_yaml, validate_flow,
+    NodeOutput, RunEvent,
 };
 use veriknot_scheduler::Scheduler;
 use veriknot_storage::{ObservabilityConfig, StatusPageConfig, Storage};
@@ -29,6 +31,7 @@ use veriknot_storage::{ObservabilityConfig, StatusPageConfig, Storage};
 mod auth;
 mod metrics;
 
+#[cfg(feature = "embed-ui")]
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct WebAssets;
@@ -142,6 +145,10 @@ fn default_audit_limit() -> i64 {
 struct RunFlowRequest {
     #[serde(default)]
     dsl_yaml: Option<String>,
+    #[serde(default)]
+    pinned_outputs: HashMap<String, NodeOutput>,
+    #[serde(default)]
+    up_to_node: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -245,6 +252,10 @@ async fn import_flow(Json(req): Json<ImportFlowRequest>) -> Result<Json<Value>, 
         "curl" => import_curl(&req.content)
             .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
         "openapi" => import_openapi(&req.content, 20)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
+        "postman" => import_postman(&req.content)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
+        "har" => import_har(&req.content, 30)
             .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?,
         other => {
             return Err((
@@ -391,19 +402,50 @@ async fn run_flow(
     body: Option<Json<RunFlowRequest>>,
 ) -> Result<Json<Value>, ApiError> {
     if let Some(Json(req)) = body {
+        let has_interactive = !req.pinned_outputs.is_empty() || req.up_to_node.is_some();
         if let Some(ref yaml) = req.dsl_yaml {
             if !yaml.trim().is_empty() {
                 let spec = parse_flow_yaml(yaml)
                     .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid YAML: {e}")))?;
                 validate_flow(&spec)
                     .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid flow/DAG: {e}")))?;
-                let res = state
-                    .scheduler
-                    .run_draft_yaml(yaml, "manual", HashMap::new(), HashMap::new())
-                    .await
-                    .map_err(internal_err)?;
+                let res = if has_interactive {
+                    state
+                        .scheduler
+                        .run_draft_interactive(
+                            yaml,
+                            req.pinned_outputs,
+                            req.up_to_node.as_deref(),
+                        )
+                        .await
+                        .map_err(internal_err)?
+                } else {
+                    state
+                        .scheduler
+                        .run_draft_yaml(yaml, "manual", HashMap::new(), HashMap::new())
+                        .await
+                        .map_err(internal_err)?
+                };
                 return Ok(Json(serde_json::to_value(res).unwrap()));
             }
+        }
+        if has_interactive {
+            let stored = state
+                .storage
+                .get_flow(&id)
+                .await
+                .map_err(internal_err)?
+                .ok_or((StatusCode::NOT_FOUND, format!("Flow '{id}' not found")))?;
+            let res = state
+                .scheduler
+                .run_draft_interactive(
+                    &stored.dsl_yaml,
+                    req.pinned_outputs,
+                    req.up_to_node.as_deref(),
+                )
+                .await
+                .map_err(internal_err)?;
+            return Ok(Json(serde_json::to_value(res).unwrap()));
         }
     }
     let res = state
@@ -514,6 +556,85 @@ async fn get_run(
         .map_err(internal_err)?
         .ok_or((StatusCode::NOT_FOUND, format!("Run '{run_id}' not found")))?;
     Ok(Json(serde_json::to_value(run).unwrap()))
+}
+
+fn sanitize_headers_for_diff(headers: &HashMap<String, String>) -> HashMap<String, String> {
+    headers
+        .iter()
+        .map(|(k, v)| {
+            let lower = k.to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "authorization" | "cookie" | "set-cookie" | "x-api-key" | "x-auth-token" | "proxy-authorization"
+            ) {
+                (k.clone(), "[REDACTED]".to_string())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect()
+}
+
+async fn diff_run_against_last_pass(
+    State(state): State<AppState>,
+    Path(run_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let failed_run = state
+        .storage
+        .get_run(&run_id)
+        .await
+        .map_err(internal_err)?
+        .ok_or((StatusCode::NOT_FOUND, format!("Run '{run_id}' not found")))?;
+
+    let last_pass = state
+        .storage
+        .get_last_passed_run(&failed_run.flow_id, failed_run.started_at)
+        .await
+        .map_err(internal_err)?;
+
+    let passed_by_node: HashMap<&str, &veriknot_core::NodeExecutionResult> = last_pass
+        .as_ref()
+        .map(|p| p.nodes.iter().map(|n| (n.node_id.as_str(), n)).collect())
+        .unwrap_or_default();
+
+    let node_diffs: Vec<Value> = failed_run
+        .nodes
+        .iter()
+        .map(|fn_res| {
+            let pn_res = passed_by_node.get(fn_res.node_id.as_str()).copied();
+            let failed_out = fn_res.output.as_ref();
+            let passed_out = pn_res.and_then(|p| p.output.as_ref());
+            let failed_lat = fn_res.duration_ms as i64;
+            let passed_lat = pn_res.map(|p| p.duration_ms as i64);
+            let latency_delta_ms = passed_lat.map(|pl| failed_lat - pl);
+
+            json!({
+                "node_id": fn_res.node_id,
+                "node_type": fn_res.node_type,
+                "failed_status": fn_res.status,
+                "passed_status": pn_res.map(|p| p.status),
+                "failed_status_code": failed_out.and_then(|o| o.status_code),
+                "passed_status_code": passed_out.and_then(|o| o.status_code),
+                "failed_latency_ms": fn_res.duration_ms,
+                "passed_latency_ms": pn_res.map(|p| p.duration_ms),
+                "latency_delta_ms": latency_delta_ms,
+                "failed_headers": failed_out.map(|o| sanitize_headers_for_diff(&o.headers)).unwrap_or_default(),
+                "passed_headers": passed_out.map(|o| sanitize_headers_for_diff(&o.headers)).unwrap_or_default(),
+                "failed_body": failed_out.map(|o| o.body.clone()).unwrap_or_default(),
+                "passed_body": passed_out.map(|o| o.body.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "run_id": failed_run.run_id,
+        "flow_id": failed_run.flow_id,
+        "status": failed_run.status,
+        "has_last_pass": last_pass.is_some(),
+        "last_pass_run_id": last_pass.as_ref().map(|p| &p.run_id),
+        "last_pass_started_at": last_pass.as_ref().map(|p| p.started_at),
+        "nodes": node_diffs,
+    })))
 }
 
 async fn list_alert_channels(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -925,6 +1046,98 @@ async fn save_observability_config(
     Ok(Json(serde_json::to_value(cfg).unwrap()))
 }
 
+#[derive(Debug, Deserialize)]
+struct CreateHeartbeatRequest {
+    name: String,
+    expected_interval_secs: i64,
+    #[serde(default = "default_grace_period")]
+    grace_period_secs: i64,
+    #[serde(default)]
+    notify_channels: Vec<String>,
+}
+
+fn default_grace_period() -> i64 {
+    60
+}
+
+async fn list_heartbeats(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let items = state.storage.list_heartbeats().await.map_err(internal_err)?;
+    Ok(Json(serde_json::to_value(items).unwrap()))
+}
+
+async fn create_heartbeat(
+    State(state): State<AppState>,
+    Json(req): Json<CreateHeartbeatRequest>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    if req.name.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Heartbeat name cannot be empty".into(),
+        ));
+    }
+    let hb = state
+        .storage
+        .create_heartbeat(
+            &req.name,
+            req.expected_interval_secs,
+            req.grace_period_secs,
+            req.notify_channels,
+        )
+        .await
+        .map_err(internal_err)?;
+    Ok((StatusCode::CREATED, Json(serde_json::to_value(hb).unwrap())))
+}
+
+async fn delete_heartbeat(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    if state.storage.delete_heartbeat(&id).await.map_err(internal_err)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((
+            StatusCode::NOT_FOUND,
+            format!("Heartbeat '{id}' not found"),
+        ))
+    }
+}
+
+async fn ping_heartbeat(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let Some((hb, recovered)) = state
+        .storage
+        .ping_heartbeat_by_token(&token)
+        .await
+        .map_err(internal_err)?
+    else {
+        return Err((StatusCode::NOT_FOUND, "Unknown heartbeat token".into()));
+    };
+    if recovered {
+        let storage = state.storage.clone();
+        let hb_clone = hb.clone();
+        tokio::spawn(async move {
+            let summary = format!("Heartbeat '{}' recovered on passive ping", hb_clone.name);
+            let _ = veriknot_scheduler::notify_heartbeat_event(
+                &storage,
+                &hb_clone,
+                veriknot_scheduler::AlertEventType::Recovery,
+                summary,
+            )
+            .await;
+        });
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "id": hb.id,
+        "status": hb.status,
+        "recovered": recovered,
+        "last_ping_at": hb.last_ping_at,
+    })))
+}
+
+#[cfg(feature = "embed-ui")]
 async fn spa_handler(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {
@@ -948,6 +1161,15 @@ async fn spa_handler(uri: Uri) -> Response {
     }
 }
 
+#[cfg(not(feature = "embed-ui"))]
+async fn spa_handler(_uri: Uri) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        "Web UI is not embedded in this build (compiled without `embed-ui` feature)",
+    )
+        .into_response()
+}
+
 /// Runtime security options for the HTTP server.
 #[derive(Debug, Clone, Default)]
 pub struct ServerOptions {
@@ -958,6 +1180,8 @@ pub struct ServerOptions {
     pub cors_origins: Vec<String>,
     /// Emit `Secure` attribute on session cookies (recommended behind HTTPS reverse proxies).
     pub cookie_secure: bool,
+    /// Trusted reverse-proxy IPs/CIDRs whose `X-Forwarded-For` header may be used for rate limiting.
+    pub trusted_proxies: Vec<String>,
 }
 
 fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
@@ -1016,6 +1240,10 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
             post(restore_flow_version),
         )
         .route("/api/v1/runs/{run_id}", get(get_run))
+        .route(
+            "/api/v1/runs/{run_id}/diff-last-pass",
+            get(diff_run_against_last_pass),
+        )
         .route("/api/v1/incidents", get(list_incidents).post(create_incident))
         .route("/api/v1/incidents/{id}", delete(delete_incident))
         .route("/api/v1/incidents/{id}/updates", post(add_incident_update))
@@ -1040,13 +1268,16 @@ pub fn build_router_with_options(state: AppState, opts: ServerOptions) -> Router
             get(list_maintenance_windows).post(save_maintenance_window),
         )
         .route("/api/v1/maintenance/{id}", delete(delete_maintenance_window))
+        .route("/api/v1/heartbeats", get(list_heartbeats).post(create_heartbeat))
+        .route("/api/v1/heartbeats/{id}", delete(delete_heartbeat))
+        .route("/hb/{token}", get(ping_heartbeat).post(ping_heartbeat))
         .fallback(spa_handler)
         .with_state(state);
 
-    let auth_state = std::sync::Arc::new(auth::AuthState::with_options(
-        opts.admin_token,
-        opts.cookie_secure,
-    ));
+    let auth_state = std::sync::Arc::new(
+        auth::AuthState::with_options(opts.admin_token, opts.cookie_secure)
+            .with_trusted_proxies(&opts.trusted_proxies),
+    );
     let router = api
         .merge(auth::routes(auth_state.clone()))
         .layer(middleware::from_fn_with_state(auth_state, auth::require_auth));
@@ -1103,9 +1334,20 @@ mod tests {
         let base = format!("http://{api_addr}");
         let client = reqwest::Client::new();
 
-        // Embedded SPA returns HTML
-        let html = client.get(&base).send().await.unwrap().text().await.unwrap();
-        assert!(html.contains("VeriKnot Studio"));
+        // Embedded SPA returns HTML when `embed-ui` is enabled, or 404 fallback otherwise
+        let spa_resp = client.get(&base).send().await.unwrap();
+        #[cfg(feature = "embed-ui")]
+        {
+            assert_eq!(spa_resp.status(), StatusCode::OK);
+            let html = spa_resp.text().await.unwrap();
+            assert!(html.contains("VeriKnot Studio"));
+        }
+        #[cfg(not(feature = "embed-ui"))]
+        {
+            assert_eq!(spa_resp.status(), StatusCode::NOT_FOUND);
+            let body = spa_resp.text().await.unwrap();
+            assert!(body.contains("embed-ui"));
+        }
 
         // Cyclic flow rejected with 400
         let bad_yaml = r#"
@@ -1331,6 +1573,7 @@ edges: []
             admin_token: Some("s3cret-token".to_string()),
             cors_origins: vec!["https://studio.example.com".to_string()],
             cookie_secure: false,
+            ..Default::default()
         };
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1366,7 +1609,10 @@ edges: []
             assert_eq!(resp.status(), StatusCode::OK, "{public} should be public");
         }
         let spa = client.get(&base).send().await.unwrap();
+        #[cfg(feature = "embed-ui")]
         assert_eq!(spa.status(), StatusCode::OK);
+        #[cfg(not(feature = "embed-ui"))]
+        assert_eq!(spa.status(), StatusCode::NOT_FOUND);
 
         // Bearer token works; a wrong one does not.
         let ok = client
@@ -1467,13 +1713,18 @@ edges: []
             admin_token: Some("right-token".to_string()),
             cors_origins: Vec::new(),
             cookie_secure: true,
+            trusted_proxies: vec!["127.0.0.1".to_string()],
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            axum::serve(listener, build_router_with_options(state, opts))
-                .await
-                .unwrap();
+            axum::serve(
+                listener,
+                build_router_with_options(state, opts)
+                    .into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
         let client = reqwest::Client::new();
         let url = format!("http://{addr}/api/v1/auth/login");
@@ -1680,5 +1931,227 @@ edges: []
             obs_get["trace_url_template"],
             "https://jaeger.example.com/trace/{{trace_id}}"
         );
+    }
+
+    #[tokio::test]
+    async fn heartbeat_ping_timeout_and_recovery_lifecycle() {
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let scheduler = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 2));
+        let state = AppState {
+            storage: storage.clone(),
+            scheduler: scheduler.clone(),
+        };
+        let opts = ServerOptions {
+            admin_token: Some("admin-secret".to_string()),
+            ..Default::default()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_router_with_options(state, opts))
+                .await
+                .unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}");
+
+        // Create heartbeat with admin token
+        let created: Value = client
+            .post(format!("{base}/api/v1/heartbeats"))
+            .bearer_auth("admin-secret")
+            .json(&json!({
+                "name": "Nightly Backup",
+                "expected_interval_secs": 60,
+                "grace_period_secs": 15,
+                "notify_channels": []
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let hb_id = created["id"].as_str().unwrap().to_string();
+        let token = created["token"].as_str().unwrap().to_string();
+        assert_eq!(created["status"], "PENDING");
+
+        // Unknown token returns 404
+        let bad_ping = client
+            .get(format!("{base}/hb/nonexistent-token"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_ping.status(), StatusCode::NOT_FOUND);
+
+        // Passive GET /hb/:token works WITHOUT admin token and transitions to UP
+        let ping1: Value = client
+            .get(format!("{base}/hb/{token}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ping1["ok"], true);
+        assert_eq!(ping1["status"], "UP");
+        assert_eq!(ping1["recovered"], false);
+
+        // Simulate overdue heartbeat (last_ping_at > expected_interval + grace_period ago)
+        storage
+            .set_heartbeat_last_ping(
+                &hb_id,
+                chrono::Utc::now() - chrono::Duration::seconds(120),
+                "UP",
+            )
+            .await
+            .unwrap();
+        let down_count = scheduler.check_heartbeats().await.unwrap();
+        assert_eq!(down_count, 1);
+
+        let list: Vec<Value> = client
+            .get(format!("{base}/api/v1/heartbeats"))
+            .bearer_auth("admin-secret")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(list[0]["status"], "DOWN");
+
+        // Next POST /hb/:token recovers to UP with recovered=true
+        let ping2: Value = client
+            .post(format!("{base}/hb/{token}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ping2["status"], "UP");
+        assert_eq!(ping2["recovered"], true);
+    }
+
+    #[tokio::test]
+    async fn diff_last_pass_returns_side_by_side_comparison_and_redacts_headers() {
+        let storage = Arc::new(Storage::in_memory().await.unwrap());
+        let scheduler = Arc::new(Scheduler::new(storage.clone(), Arc::new(FlowExecutor::new()), 2));
+        let state = AppState {
+            storage: storage.clone(),
+            scheduler,
+        };
+
+        let yaml = r#"
+schema_version: 1
+id: diff-flow
+name: "Diff Flow"
+nodes:
+  - id: step1
+    type: http_act
+"#;
+        let spec = parse_flow_yaml(yaml).unwrap();
+        storage.upsert_flow(&spec, yaml, true).await.unwrap();
+
+        let t1 = chrono::Utc::now() - chrono::Duration::minutes(5);
+        let t2 = chrono::Utc::now() - chrono::Duration::minutes(1);
+
+        let mut pass_headers = HashMap::new();
+        pass_headers.insert("Authorization".to_string(), "Bearer super-secret".to_string());
+        pass_headers.insert("Content-Type".to_string(), "application/json".to_string());
+
+        storage
+            .save_run(
+                "cron",
+                &veriknot_core::FlowRunResult {
+                    run_id: "run-pass-1".into(),
+                    flow_id: "diff-flow".into(),
+                    status: veriknot_core::RunStatus::Passed,
+                    duration_ms: 40,
+                    started_at: t1,
+                    finished_at: t1,
+                    trace_id: None,
+                    nodes: vec![veriknot_core::NodeExecutionResult {
+                        node_id: "step1".into(),
+                        node_type: "http_act".into(),
+                        status: veriknot_core::RunStatus::Passed,
+                        teardown: false,
+                        duration_ms: 40,
+                        attempts: 1,
+                        output: Some(veriknot_core::NodeOutput {
+                            status_code: Some(200),
+                            headers: pass_headers.clone(),
+                            body: r#"{"ok":true}"#.into(),
+                            latency_ms: 40,
+                            ..Default::default()
+                        }),
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: None,
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+
+        storage
+            .save_run(
+                "cron",
+                &veriknot_core::FlowRunResult {
+                    run_id: "run-fail-2".into(),
+                    flow_id: "diff-flow".into(),
+                    status: veriknot_core::RunStatus::Failed,
+                    duration_ms: 190,
+                    started_at: t2,
+                    finished_at: t2,
+                    trace_id: None,
+                    nodes: vec![veriknot_core::NodeExecutionResult {
+                        node_id: "step1".into(),
+                        node_type: "http_act".into(),
+                        status: veriknot_core::RunStatus::Failed,
+                        teardown: false,
+                        duration_ms: 190,
+                        attempts: 1,
+                        output: Some(veriknot_core::NodeOutput {
+                            status_code: Some(500),
+                            headers: pass_headers,
+                            body: r#"{"error":"boom"}"#.into(),
+                            latency_ms: 190,
+                            ..Default::default()
+                        }),
+                        extracted: HashMap::new(),
+                        assertions: Vec::new(),
+                        error: None,
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_router(state)).await.unwrap();
+        });
+
+        let diff: Value = reqwest::Client::new()
+            .get(format!("http://{addr}/api/v1/runs/run-fail-2/diff-last-pass"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        assert_eq!(diff["has_last_pass"], true);
+        assert_eq!(diff["last_pass_run_id"], "run-pass-1");
+        let n = &diff["nodes"][0];
+        assert_eq!(n["passed_status_code"], 200);
+        assert_eq!(n["failed_status_code"], 500);
+        assert_eq!(n["latency_delta_ms"], 150);
+        assert_eq!(n["passed_headers"]["Authorization"], "[REDACTED]");
+        assert_eq!(n["failed_headers"]["Authorization"], "[REDACTED]");
+        assert_eq!(n["passed_body"], r#"{"ok":true}"#);
+        assert_eq!(n["failed_body"], r#"{"error":"boom"}"#);
     }
 }

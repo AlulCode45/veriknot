@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { formatDuration, formatRelativeTime } from '../../lib/cronHuman';
-import type { FlowMetrics, FlowRunResult, StoredRunSummary } from '../../types';
+import type { FlowMetrics, FlowRunResult, RunDiffResponse, StoredRunSummary } from '../../types';
 import { AlertTimeline } from './AlertTimeline';
 import { DiffViewer } from './DiffViewer';
 import { ResponseViewer } from './ResponseViewer';
@@ -45,7 +45,9 @@ export function RunsView({
 }: RunsViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'PASSED' | 'FAILED'>('all');
   const [rangeFilter, setRangeFilter] = useState<'all' | '1h' | '24h'>('all');
-  const [detailView, setDetailView] = useState<'steps' | 'logs'>('steps');
+  const [detailView, setDetailView] = useState<'steps' | 'logs' | 'diff'>('steps');
+  const [diffData, setDiffData] = useState<RunDiffResponse | null>(null);
+  const [loadingDiff, setLoadingDiff] = useState(false);
   const [logLevelFilter, setLogLevelFilter] = useState<'all' | 'error'>('all');
   const [logQuery, setLogQuery] = useState('');
   const [copiedLogs, setCopiedLogs] = useState(false);
@@ -317,6 +319,36 @@ export function RunsView({
   const maxNodeDuration = selectedRun
     ? Math.max(1, ...selectedRun.nodes.map((n) => n.duration_ms))
     : 1;
+
+  const isFailedRun =
+    selectedRun?.status === 'FAILED' || selectedRun?.status === 'ERROR';
+
+  useEffect(() => {
+    setDiffData(null);
+    if (detailView === 'diff' && !isFailedRun) {
+      setDetailView('steps');
+    }
+  }, [selectedRun?.run_id, isFailedRun, detailView]);
+
+  useEffect(() => {
+    if (detailView !== 'diff' || !selectedRun || !isFailedRun) return;
+    let active = true;
+    setLoadingDiff(true);
+    void api
+      .getRunDiffLastPass(selectedRun.run_id)
+      .then((res) => {
+        if (active) setDiffData(res);
+      })
+      .catch(() => {
+        if (active) setDiffData(null);
+      })
+      .finally(() => {
+        if (active) setLoadingDiff(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [detailView, selectedRun, isFailedRun]);
 
   return (
     <div className="vk-runs-view flex flex-1 flex-col overflow-hidden">
@@ -602,6 +634,9 @@ export function RunsView({
                     [
                       { id: 'steps', label: 'Steps' },
                       { id: 'logs', label: `Logs (${executionLogs.length})` },
+                      ...(isFailedRun
+                        ? [{ id: 'diff' as const, label: 'Diff vs Last Pass' }]
+                        : []),
                     ] as const
                   ).map((v) => (
                     <button
@@ -639,7 +674,97 @@ export function RunsView({
             {/* Alert Progression Timeline */}
             <AlertTimeline status={selectedRun.status} timestampIso={selectedRun.finished_at} />
 
-            {detailView === 'logs' ? (
+            {detailView === 'diff' ? (
+              <div className="space-y-3">
+                {loadingDiff ? (
+                  <div className="p-4 text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                    Loading comparison against last passing run...
+                  </div>
+                ) : !diffData || !diffData.has_last_pass ? (
+                  <div
+                    className="border p-4 text-[12px]"
+                    style={{
+                      background: 'var(--surface-1)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--text-muted)',
+                      borderRadius: 'var(--radius-control)',
+                    }}
+                  >
+                    No prior passing run found for this flow to compare against.
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Comparing failed run <code className="font-mono">{diffData.run_id.slice(0, 8)}</code>{' '}
+                      against last pass <code className="font-mono">{diffData.last_pass_run_id?.slice(0, 8)}</code>
+                    </div>
+                    {diffData.nodes.map((nd) => (
+                      <div
+                        key={nd.node_id}
+                        className="overflow-hidden border"
+                        style={{
+                          background: 'var(--surface-1)',
+                          borderColor: 'var(--border)',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2"
+                          style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[12px] font-semibold" style={{ color: 'var(--text)' }}>
+                              {nd.node_id}
+                            </span>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              ({nd.node_type})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono text-[11px]">
+                            <span>
+                              Status: {nd.passed_status_code ?? '—'} → {nd.failed_status_code ?? '—'}
+                            </span>
+                            {nd.latency_delta_ms != null && (
+                              <span
+                                style={{
+                                  color: nd.latency_delta_ms > 0 ? 'var(--fail)' : 'var(--pass)',
+                                }}
+                              >
+                                Latency: {nd.latency_delta_ms >= 0 ? `+${nd.latency_delta_ms}` : nd.latency_delta_ms} ms
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 divide-y md:grid-cols-2 md:divide-x md:divide-y-0" style={{ borderColor: 'var(--border)' }}>
+                          <div className="space-y-2 p-3">
+                            <div className="text-[11px] font-semibold" style={{ color: 'var(--pass)' }}>
+                              Last Pass ({nd.passed_latency_ms ?? '—'} ms)
+                            </div>
+                            <pre className="max-h-32 overflow-auto font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {Object.entries(nd.passed_headers).map(([k, v]) => `${k}: ${v}`).join('\n') || '(no headers)'}
+                            </pre>
+                            <pre className="max-h-48 overflow-auto border p-2 font-mono text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}>
+                              {nd.passed_body || '(empty body)'}
+                            </pre>
+                          </div>
+                          <div className="space-y-2 p-3">
+                            <div className="text-[11px] font-semibold" style={{ color: 'var(--fail)' }}>
+                              Failed Run ({nd.failed_latency_ms} ms)
+                            </div>
+                            <pre className="max-h-32 overflow-auto font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {Object.entries(nd.failed_headers).map(([k, v]) => `${k}: ${v}`).join('\n') || '(no headers)'}
+                            </pre>
+                            <pre className="max-h-48 overflow-auto border p-2 font-mono text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 'var(--radius-chip)' }}>
+                              {nd.failed_body || '(empty body)'}
+                            </pre>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            ) : detailView === 'logs' ? (
               <div
                 className="overflow-hidden border"
                 style={{

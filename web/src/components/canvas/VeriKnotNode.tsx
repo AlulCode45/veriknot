@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   Copy,
+  FastForward,
   Infinity as InfinityIcon, // di-rename agar tidak menimpa global Infinity
   Loader2,
   Maximize2,
@@ -33,10 +34,12 @@ export interface VeriKnotNodeData extends Record<string, unknown> {
   spec: NodeSpec;
   runResult?: NodeExecutionResult;
   isRunning?: boolean;
+  isPinned?: boolean;
   connectedPorts: string[];
   readOnly?: boolean;
   onAddFromPort?: (sourceNodeId: string, port: OutputPortId) => void;
   onRunNode?: (nodeId: string) => void;
+  onRunUpToNode?: (nodeId: string) => void;
   onDuplicateNode?: (nodeId: string) => void;
   onDeleteNode?: (nodeId: string) => void;
   onToggleDisableNode?: (nodeId: string) => void;
@@ -258,10 +261,12 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
     spec,
     runResult,
     isRunning,
+    isPinned,
     connectedPorts,
     readOnly,
     onAddFromPort,
     onRunNode,
+    onRunUpToNode,
     onDuplicateNode,
     onDeleteNode,
     onToggleDisableNode,
@@ -383,6 +388,16 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
               )}
             </ToolButton>
           )}
+          {onRunUpToNode && (
+            <ToolButton
+              label={`Run up to ${spec.id}`}
+              title="Run up to this node"
+              disabled={isRunning}
+              onClick={() => onRunUpToNode(spec.id)}
+            >
+              <FastForward className="h-3.5 w-3.5" />
+            </ToolButton>
+          )}
           <ToolButton
             label={disabled ? `Enable ${spec.id}` : `Disable ${spec.id}`}
             title={disabled ? 'Enable step' : 'Disable step'}
@@ -441,16 +456,46 @@ export function VeriKnotNode({ data, selected }: NodeProps<VeriKnotFlowNode>) {
           </div>
 
           <div className="min-w-0 flex-1">
-            {showTypeLabel && (
-              <div
-                className="truncate text-[11px] font-medium leading-none"
-                style={{ color: typeColor }}
-              >
-                {meta.label}
+            {(showTypeLabel || spec.teardown) && (
+              <div className="flex items-center gap-1.5">
+                {showTypeLabel && (
+                  <div
+                    className="truncate text-[11px] font-medium leading-none"
+                    style={{ color: typeColor }}
+                  >
+                    {meta.label}
+                  </div>
+                )}
+                {spec.teardown && (
+                  <span
+                    className="shrink-0 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider"
+                    style={{
+                      background: 'var(--warn-soft, rgba(245, 158, 11, 0.14))',
+                      color: 'var(--warn, #d97706)',
+                      borderRadius: 'var(--radius-chip)',
+                    }}
+                    title="Teardown / Finally step (always runs even on failure)"
+                  >
+                    Finally
+                  </span>
+                )}
+                {isPinned && (
+                  <span
+                    className="shrink-0 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      borderRadius: 'var(--radius-chip)',
+                    }}
+                    title="Pinned output active for interactive runs"
+                  >
+                    Pinned
+                  </span>
+                )}
               </div>
             )}
             <div
-              className={`truncate text-[14px] font-semibold leading-snug ${showTypeLabel ? 'mt-1' : ''}`}
+              className={`truncate text-[14px] font-semibold leading-snug ${showTypeLabel || spec.teardown ? 'mt-1' : ''}`}
               style={{ color: 'var(--text)' }}
               title={spec.name || spec.id}
             >

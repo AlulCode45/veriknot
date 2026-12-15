@@ -116,6 +116,10 @@ pub struct AssertionRule {
     pub expr: Option<String>,
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// A node inside a VeriKnot flow graph.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct NodeSpec {
@@ -126,6 +130,8 @@ pub struct NodeSpec {
     pub node_type: String,
     #[serde(default)]
     pub aaa_role: Option<AaaRole>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub teardown: bool,
     #[serde(default)]
     pub position: NodePosition,
     #[serde(default)]
@@ -230,6 +236,8 @@ pub struct NodeExecutionResult {
     pub node_id: String,
     pub node_type: String,
     pub status: RunStatus,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub teardown: bool,
     pub duration_ms: u64,
     pub attempts: u32,
     pub output: Option<NodeOutput>,

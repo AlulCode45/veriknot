@@ -69,19 +69,26 @@ impl ExecutionContext {
         if let Some(rest) = key.strip_prefix("env.") {
             return self.env.get(rest).cloned();
         }
-        if let Some(rest) = key.strip_prefix("secret.") {
+        if let Some(rest) = key
+            .strip_prefix("secret.")
+            .or_else(|| key.strip_prefix("secrets."))
+        {
             return self.secrets.get(rest).cloned();
         }
         if let Some(rest) = key.strip_prefix("vars.") {
             return self.vars.get(rest).cloned();
         }
-        if let Some(rest) = key.strip_prefix("nodes.") {
+        if let Some(rest) = key
+            .strip_prefix("nodes.")
+            .or_else(|| key.strip_prefix("steps."))
+        {
             let mut parts = rest.splitn(3, '.');
             let node_id = parts.next()?;
             let field = parts.next()?;
+            let sub_path = parts.next();
             match field {
                 "extract" => {
-                    let var_name = parts.next()?;
+                    let var_name = sub_path?;
                     return self.extracted.get(node_id)?.get(var_name).cloned();
                 }
                 "status_code" => {
@@ -105,7 +112,15 @@ impl ExecutionContext {
                     return self.node_outputs.get(node_id)?.stderr.clone();
                 }
                 "body" => {
-                    return Some(self.node_outputs.get(node_id)?.body.clone());
+                    let out = self.node_outputs.get(node_id)?;
+                    if let Some(path) = sub_path {
+                        let json_val = out
+                            .body_json
+                            .clone()
+                            .or_else(|| serde_json::from_str::<serde_json::Value>(&out.body).ok())?;
+                        return resolve_dot_path(&json_val, path);
+                    }
+                    return Some(out.body.clone());
                 }
                 "latency_ms" => {
                     return Some(self.node_outputs.get(node_id)?.latency_ms.to_string());
@@ -202,4 +217,23 @@ impl<'a> Redactor<'a> {
             other => other.clone(),
         }
     }
+}
+
+fn resolve_dot_path(root: &serde_json::Value, path: &str) -> Option<String> {
+    let mut current = root;
+    for seg in path.split('.').filter(|s| !s.is_empty()) {
+        if let Some(obj) = current.as_object() {
+            current = obj.get(seg)?;
+        } else if let Some(arr) = current.as_array() {
+            let idx: usize = seg.parse().ok()?;
+            current = arr.get(idx)?;
+        } else {
+            return None;
+        }
+    }
+    Some(match current {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => "null".to_string(),
+        other => other.to_string(),
+    })
 }

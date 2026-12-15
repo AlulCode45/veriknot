@@ -1,6 +1,6 @@
 import { CheckCircle2, X, XCircle } from 'lucide-react';
 import { getNodeTypeLabel } from '../../lib/nodeMeta';
-import type { FlowRunResult, NodeSpec } from '../../types';
+import type { FlowRunResult, NodeOutput, NodeSpec } from '../../types';
 import { DiffViewer } from '../runs/DiffViewer';
 import { ResponseViewer } from '../runs/ResponseViewer';
 import { NodeInspector } from './NodeInspector';
@@ -9,6 +9,9 @@ interface NodeDetailModalProps {
   node: NodeSpec | null;
   flowVars: Record<string, string>;
   lastRun: FlowRunResult | null;
+  pinned?: boolean;
+  onTogglePin?: (nodeId: string, output: NodeOutput) => void;
+  onCopyJsonPath?: (expr: string) => void;
   onChangeNode: (updated: NodeSpec) => void;
   onClose: () => void;
 }
@@ -17,6 +20,9 @@ export function NodeDetailModal({
   node,
   flowVars,
   lastRun,
+  pinned,
+  onTogglePin,
+  onCopyJsonPath,
   onChangeNode,
   onClose,
 }: NodeDetailModalProps) {
@@ -164,7 +170,15 @@ export function NodeDetailModal({
                     </div>
                   ))}
                 </div>
-                <ResponseViewer output={nodeRun.output} />
+                <ResponseViewer
+                  output={nodeRun.output}
+                  nodeId={node.id}
+                  pinned={pinned}
+                  onTogglePin={
+                    onTogglePin ? (out) => onTogglePin(node.id, out) : undefined
+                  }
+                  onCopyJsonPath={onCopyJsonPath}
+                />
               </>
             )}
           </div>

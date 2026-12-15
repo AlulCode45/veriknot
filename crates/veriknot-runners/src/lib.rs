@@ -870,6 +870,7 @@ edges:
             node_id: "login".into(),
             node_type: "http_act".into(),
             status: RunStatus::Passed,
+            teardown: false,
             duration_ms: 10,
             attempts: 1,
             output: Some(veriknot_core::NodeOutput::default()),
@@ -1098,5 +1099,143 @@ edges: []
             b_out.failed_requests,
             vec!["500 https://app.example.com/api/crash"]
         );
+    }
+
+    #[tokio::test]
+    async fn teardown_runs_after_middle_failure_and_preserves_order() {
+        let yaml = r#"
+schema_version: 1
+id: teardown-test
+name: "Teardown Test"
+nodes:
+  - id: setup
+    type: cli_act
+    config:
+      command: "echo"
+      args: ["setup-ok"]
+  - id: failing_act
+    type: cli_act
+    config:
+      command: "sh"
+      args: ["-c", "exit 1"]
+    assertions:
+      - type: exit_code
+        expect: 0
+  - id: after_fail
+    type: cli_act
+    config:
+      command: "echo"
+      args: ["should-skip"]
+  - id: cleanup_1
+    type: cli_act
+    teardown: true
+    config:
+      command: "echo"
+      args: ["cleanup-1"]
+  - id: cleanup_2
+    type: cli_act
+    teardown: true
+    config:
+      command: "echo"
+      args: ["cleanup-2"]
+edges:
+  - from: setup
+    source_port: pass
+    to: failing_act
+  - from: failing_act
+    source_port: pass
+    to: after_fail
+  - from: cleanup_1
+    source_port: pass
+    to: cleanup_2
+"#;
+        let flow = parse_flow_yaml(yaml).unwrap();
+        let res = FlowExecutor::new()
+            .execute(&flow, HashMap::new(), HashMap::new())
+            .await
+            .unwrap();
+
+        assert_eq!(res.status, RunStatus::Failed);
+        let by_id: HashMap<&str, &veriknot_core::NodeExecutionResult> = res
+            .nodes
+            .iter()
+            .map(|n| (n.node_id.as_str(), n))
+            .collect();
+
+        assert_eq!(by_id["setup"].status, RunStatus::Passed);
+        assert!(!by_id["setup"].teardown);
+        assert_eq!(by_id["failing_act"].status, RunStatus::Failed);
+        assert_eq!(by_id["after_fail"].status, RunStatus::Skipped);
+        assert_eq!(by_id["cleanup_1"].status, RunStatus::Passed);
+        assert!(by_id["cleanup_1"].teardown);
+        assert_eq!(by_id["cleanup_2"].status, RunStatus::Passed);
+        assert!(by_id["cleanup_2"].teardown);
+
+        let ids_in_order: Vec<&str> = res.nodes.iter().map(|n| n.node_id.as_str()).collect();
+        let idx1 = ids_in_order.iter().position(|id| *id == "cleanup_1").unwrap();
+        let idx2 = ids_in_order.iter().position(|id| *id == "cleanup_2").unwrap();
+        assert!(idx1 < idx2);
+    }
+
+    #[tokio::test]
+    async fn interactive_partial_run_and_pinned_outputs_with_steps_interpolation() {
+        let yaml = r#"
+schema_version: 1
+id: pin-partial-test
+name: "Pin & Partial Run"
+nodes:
+  - id: step_a
+    type: cli_act
+    config:
+      command: "sh"
+      args: ["-c", "exit 1"]
+  - id: step_b
+    type: cli_act
+    config:
+      command: "echo"
+      args: ["token={{steps.step_a.body.data.token}}"]
+    assertions:
+      - type: contains
+        target: stdout
+        expect: "token=pin-jwt-42"
+  - id: step_c
+    type: cli_act
+    config:
+      command: "echo"
+      args: ["should-not-run"]
+edges:
+  - from: step_a
+    source_port: pass
+    to: step_b
+  - from: step_b
+    source_port: pass
+    to: step_c
+"#;
+        let flow = parse_flow_yaml(yaml).unwrap();
+        let mut pins = HashMap::new();
+        pins.insert(
+            "step_a".to_string(),
+            veriknot_core::NodeOutput {
+                status_code: Some(200),
+                body: r#"{"data":{"token":"pin-jwt-42"}}"#.to_string(),
+                ..Default::default()
+            },
+        );
+
+        let res = FlowExecutor::new()
+            .execute_interactive(&flow, HashMap::new(), HashMap::new(), &pins, Some("step_b"))
+            .await
+            .unwrap();
+
+        assert_eq!(res.status, RunStatus::Passed);
+        let by_id: HashMap<&str, &veriknot_core::NodeExecutionResult> = res
+            .nodes
+            .iter()
+            .map(|n| (n.node_id.as_str(), n))
+            .collect();
+        assert_eq!(by_id["step_a"].status, RunStatus::Passed);
+        assert_eq!(by_id["step_a"].attempts, 0);
+        assert_eq!(by_id["step_b"].status, RunStatus::Passed);
+        assert_eq!(by_id["step_c"].status, RunStatus::Skipped);
     }
 }

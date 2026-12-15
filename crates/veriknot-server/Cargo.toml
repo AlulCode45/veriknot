@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["embed-ui"]
+embed-ui = ["dep:rust-embed", "dep:mime_guess"]
+
 [dependencies]
 axum.workspace = true
 chrono.workspace = true
@@ -15,8 +19,8 @@ serde_yaml.workspace = true
 sha2.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
-rust-embed.workspace = true
-mime_guess.workspace = true
+rust-embed = { workspace = true, optional = true }
+mime_guess = { workspace = true, optional = true }
 tower-http.workspace = true
 veriknot-core = { path = "../veriknot-core" }
 veriknot-storage = { path = "../veriknot-storage" }

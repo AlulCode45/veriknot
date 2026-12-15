@@ -1,24 +1,97 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Search } from 'lucide-react';
+import { Check, Copy, Pin, Search } from 'lucide-react';
 import type { NodeOutput } from '../../types';
 
 interface ResponseViewerProps {
   output?: NodeOutput;
+  nodeId?: string;
+  pinned?: boolean;
+  onTogglePin?: (output: NodeOutput) => void;
+  onCopyJsonPath?: (expr: string) => void;
 }
 
-export function ResponseViewer({ output }: ResponseViewerProps) {
-  const [tab, setTab] = useState<'body' | 'headers' | 'request' | 'stderr' | 'screenshot' | 'diagnostics' | 'raw'>('body');
+function JsonPathTree({
+  value,
+  path,
+  nodeId,
+  onPick,
+}: {
+  value: unknown;
+  path: string;
+  nodeId: string;
+  onPick: (expr: string) => void;
+}) {
+  if (value === null || typeof value !== 'object') {
+    const expr = path ? `{{steps.${nodeId}.body.${path}}}` : `{{steps.${nodeId}.body}}`;
+    return (
+      <button
+        type="button"
+        onClick={() => onPick(expr)}
+        title={`Click to copy ${expr}`}
+        className="rounded px-1 font-mono text-[11px] hover:underline"
+        style={{ color: 'var(--accent)' }}
+      >
+        {JSON.stringify(value)}
+      </button>
+    );
+  }
+  const entries = Array.isArray(value)
+    ? value.map((v, i) => [String(i), v] as const)
+    : Object.entries(value as Record<string, unknown>);
+  return (
+    <div className="space-y-0.5 pl-3 border-l" style={{ borderColor: 'var(--border)' }}>
+      {entries.map(([k, v]) => {
+        const nextPath = path ? `${path}.${k}` : k;
+        const expr = `{{steps.${nodeId}.body.${nextPath}}}`;
+        return (
+          <div key={nextPath} className="text-[11px] leading-5">
+            <button
+              type="button"
+              onClick={() => onPick(expr)}
+              title={`Copy ${expr}`}
+              className="mr-1.5 font-mono font-semibold hover:underline"
+              style={{ color: 'var(--text)' }}
+            >
+              {k}:
+            </button>
+            {v !== null && typeof v === 'object' ? (
+              <JsonPathTree value={v} path={nextPath} nodeId={nodeId} onPick={onPick} />
+            ) : (
+              <JsonPathTree value={v} path={nextPath} nodeId={nodeId} onPick={onPick} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ResponseViewer({
+  output,
+  nodeId,
+  pinned,
+  onTogglePin,
+  onCopyJsonPath,
+}: ResponseViewerProps) {
+  const [tab, setTab] = useState<
+    'body' | 'jsonpath' | 'headers' | 'request' | 'stderr' | 'screenshot' | 'diagnostics' | 'raw'
+  >('body');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const formattedBody = useMemo(() => {
-    if (!output?.body) return '';
+  const parsedJson = useMemo<unknown | null>(() => {
+    if (!output?.body) return null;
     try {
-      return JSON.stringify(JSON.parse(output.body), null, 2);
+      return JSON.parse(output.body);
     } catch {
-      return output.body;
+      return null;
     }
   }, [output?.body]);
+
+  const formattedBody = useMemo(() => {
+    if (!output?.body) return '';
+    return parsedJson !== null ? JSON.stringify(parsedJson, null, 2) : output.body;
+  }, [output?.body, parsedJson]);
 
   if (!output) {
     return (
@@ -90,6 +163,7 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
           {(
             [
               { id: 'body', label: isCliOutput ? 'Stdout' : 'Body' },
+              ...(parsedJson !== null ? [{ id: 'jsonpath' as const, label: 'JSONPath Picker' }] : []),
               ...(hasStderr ? [{ id: 'stderr' as const, label: 'Stderr' }] : []),
               ...(!isCliOutput
                 ? [{ id: 'headers' as const, label: `Headers (${headerEntries.length})` }]
@@ -160,6 +234,23 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
               style={{ color: 'var(--text)' }}
             />
           </div>
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={() => onTogglePin(output)}
+              aria-label={pinned ? 'Unpin node output' : 'Pin node output'}
+              className="inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                background: pinned ? 'var(--accent-soft)' : 'var(--surface-1)',
+                borderColor: pinned ? 'var(--accent)' : 'var(--border)',
+                color: pinned ? 'var(--accent)' : 'var(--text-muted)',
+                borderRadius: 'var(--radius-chip)',
+              }}
+            >
+              <Pin className="h-3 w-3" />
+              <span>{pinned ? 'Pinned' : 'Pin'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}
@@ -178,7 +269,25 @@ export function ResponseViewer({ output }: ResponseViewerProps) {
         </div>
       </div>
 
-      {tab === 'diagnostics' ? (
+      {tab === 'jsonpath' && parsedJson !== null ? (
+        <div className="max-h-60 space-y-2 overflow-auto p-3">
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            Click any JSON field to copy its interpolation expression{' '}
+            <code className="font-mono">{`{{steps.${nodeId ?? 'step'}.body.<path>}}`}</code>:
+          </div>
+          <JsonPathTree
+            value={parsedJson}
+            path=""
+            nodeId={nodeId ?? 'step'}
+            onPick={(expr) => {
+              void navigator.clipboard?.writeText(expr);
+              onCopyJsonPath?.(expr);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          />
+        </div>
+      ) : tab === 'diagnostics' ? (
         <div className="space-y-3 p-3 text-[12px]">
           <div>
             <div className="mb-1 font-semibold" style={{ color: 'var(--text)' }}>

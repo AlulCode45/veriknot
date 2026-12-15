@@ -1,0 +1,116 @@
+name: 'VeriKnot AAA Runner'
+description: 'Run VeriKnot .veriknot.yaml AAA flows in CI and publish redacted Markdown summaries to GitHub Step Summary or PR comments.'
+branding:
+  icon: 'check-circle'
+  color: 'orange'
+
+inputs:
+  flow:
+    description: 'Path to the .veriknot.yaml flow file to execute'
+    required: true
+  version:
+    description: 'VeriKnot release version tag (e.g. v0.5.0 or latest)'
+    required: false
+    default: 'latest'
+  env-vars:
+    description: 'Newline-separated KEY=VALUE environment overrides passed via --env'
+    required: false
+    default: ''
+  write-step-summary:
+    description: 'Write the Markdown AAA summary to $GITHUB_STEP_SUMMARY'
+    required: false
+    default: 'true'
+  comment-pr:
+    description: 'Post the Markdown AAA summary as a PR comment (requires pull-requests: write)'
+    required: false
+    default: 'false'
+  github-token:
+    description: 'GitHub token for PR comments'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  status:
+    description: 'Flow execution outcome (passed or failed)'
+    value: ${{ steps.run.outputs.status }}
+  summary-markdown:
+    description: 'Redacted Markdown summary of the AAA run'
+    value: ${{ steps.run.outputs.summary }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install VeriKnot CLI
+      shell: bash
+      run: |
+        set -euo pipefail
+        if command -v veriknot >/dev/null 2>&1; then
+          echo "Using pre-installed veriknot: $(command -v veriknot)"
+          exit 0
+        fi
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64) TARGET="x86_64-unknown-linux-gnu" ;;
+          aarch64|arm64) TARGET="aarch64-unknown-linux-gnu" ;;
+          *) echo "Unsupported architecture: $ARCH"; exit 1 ;;
+        esac
+        TAG="${{ inputs.version }}"
+        if [ "$TAG" = "latest" ]; then
+          URL="https://github.com/CodeCraftersTeam01/veriknot/releases/latest/download/veriknot-${TARGET}.tar.gz"
+        else
+          URL="https://github.com/CodeCraftersTeam01/veriknot/releases/download/${TAG}/veriknot-${TARGET}.tar.gz"
+        fi
+        mkdir -p "$HOME/.local/bin"
+        if curl -fsSL "$URL" -o /tmp/veriknot.tar.gz; then
+          tar -xzf /tmp/veriknot.tar.gz -C "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/veriknot"
+        else
+          echo "Release tarball not found at $URL; building from source if Cargo.toml exists"
+          cargo build --release -p veriknot-cli
+          cp target/release/veriknot "$HOME/.local/bin/veriknot"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Run VeriKnot Flow
+      id: run
+      shell: bash
+      run: |
+        set +e
+        ENV_ARGS=()
+        while IFS= read -r line; do
+          [ -z "$line" ] && continue
+          ENV_ARGS+=(--env "$line")
+        done <<< "${{ inputs.env-vars }}"
+
+        SUMMARY_FILE="$(mktemp)"
+        veriknot run "${{ inputs.flow }}" --format markdown-summary "${ENV_ARGS[@]}" > "$SUMMARY_FILE"
+        EXIT_CODE=$?
+
+        if [ "${{ inputs.write-step-summary }}" = "true" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        {
+          echo "summary<<EOF_VERIKNOT"
+          cat "$SUMMARY_FILE"
+          echo "EOF_VERIKNOT"
+        } >> "$GITHUB_OUTPUT"
+
+        if [ "$EXIT_CODE" -eq 0 ]; then
+          echo "status=passed" >> "$GITHUB_OUTPUT"
+        else
+          echo "status=failed" >> "$GITHUB_OUTPUT"
+        fi
+
+        cat "$SUMMARY_FILE"
+        rm -f "$SUMMARY_FILE"
+        exit "$EXIT_CODE"
+
+    - name: Comment on Pull Request
+      if: always() && inputs.comment-pr == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_SUMMARY: ${{ steps.run.outputs.summary }}
+      run: |
+        gh pr comment "${{ github.event.pull_request.number }}" --body "$PR_SUMMARY"

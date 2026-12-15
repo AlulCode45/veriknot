@@ -56,6 +56,7 @@ import type {
   EdgeSpec,
   FlowRunResult,
   FlowSpec,
+  NodeOutput,
   NodeSpec,
   StoredEnvironment,
   StoredFlow,
@@ -103,6 +104,7 @@ function StudioInner() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
+  const [pinnedOutputs, setPinnedOutputs] = useState<Record<string, NodeOutput>>({});
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
   const [canvasLocked, setCanvasLocked] = useState(false);
@@ -676,6 +678,47 @@ function StudioInner() {
     [appendConsoleLogs, parsedSpec, pushToast, running, runningNodeId, selectedFlowId, yamlText]
   );
 
+  const handleTogglePin = useCallback(
+    (nodeId: string, output: NodeOutput) => {
+      setPinnedOutputs((prev) => {
+        const next = { ...prev };
+        if (next[nodeId]) {
+          delete next[nodeId];
+          pushToast('info', `Unpinned output for "${nodeId}"`);
+        } else {
+          next[nodeId] = output;
+          pushToast('success', `Pinned output for "${nodeId}"`);
+        }
+        return next;
+      });
+    },
+    [pushToast]
+  );
+
+  const handleRunUpToNode = useCallback(
+    async (nodeId: string) => {
+      if (!selectedFlowId || !parsedSpec || running || runningNodeId) return;
+      setRunning(true);
+      try {
+        const res = await api.runFlow(selectedFlowId, {
+          dsl_yaml: yamlText,
+          pinned_outputs: pinnedOutputs,
+          up_to_node: nodeId,
+        });
+        setSelectedRun(res);
+        pushToast(
+          res.status === 'PASSED' ? 'success' : 'error',
+          `Partial run up to "${nodeId}": ${res.status} (${res.duration_ms} ms)`
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : String(err));
+      } finally {
+        setRunning(false);
+      }
+    },
+    [parsedSpec, pinnedOutputs, pushToast, running, runningNodeId, selectedFlowId, yamlText]
+  );
+
   // Sync YAML -> React Flow graph
   useEffect(() => {
     if (!parsedSpec) return;
@@ -683,9 +726,11 @@ function StudioInner() {
       readOnly: viewingHistoricalRun,
       running,
       runningNodeId,
+      pinnedNodeIds: new Set(Object.keys(pinnedOutputs)),
       onAddFromPort: (sourceNodeId, port) =>
         setPickerTarget({ kind: 'port', sourceNodeId, port }),
       onRunNode: (nodeId) => void handleRunSingleNode(nodeId),
+      onRunUpToNode: (nodeId) => void handleRunUpToNode(nodeId),
       onDuplicateNode: handleDuplicateNode,
       onDeleteNode: handleDeleteNode,
       onToggleDisableNode: handleToggleDisableNode,
@@ -1628,6 +1673,9 @@ function StudioInner() {
         node={expandedNodeSpec}
         flowVars={flowVars}
         lastRun={canvasRunOverlay ?? selectedRun}
+        pinned={expandedNodeSpec ? Boolean(pinnedOutputs[expandedNodeSpec.id]) : false}
+        onTogglePin={handleTogglePin}
+        onCopyJsonPath={(expr) => pushToast('info', `Copied ${expr}`)}
         onChangeNode={(updated) => {
           if (!parsedSpec) return;
           updateSpec({

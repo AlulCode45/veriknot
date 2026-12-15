@@ -27,6 +27,7 @@ export interface NodeSpec {
   name?: string;
   type: string;
   aaa_role?: AaaRole;
+  teardown?: boolean;
   position: NodePosition;
   config: Record<string, unknown>;
   extract?: Record<string, ExtractRule>;
@@ -116,6 +117,7 @@ export interface NodeExecutionResult {
   node_id: string;
   node_type: string;
   status: RunStatus;
+  teardown?: boolean;
   duration_ms: number;
   attempts: number;
   output?: NodeOutput;
@@ -133,6 +135,44 @@ export interface FlowRunResult {
   finished_at: string;
   nodes: NodeExecutionResult[];
   trace_id?: string | null;
+}
+
+export interface RunNodeDiff {
+  node_id: string;
+  node_type: string;
+  failed_status: RunStatus;
+  passed_status?: RunStatus | null;
+  failed_status_code?: number | null;
+  passed_status_code?: number | null;
+  failed_latency_ms: number;
+  passed_latency_ms?: number | null;
+  latency_delta_ms?: number | null;
+  failed_headers: Record<string, string>;
+  passed_headers: Record<string, string>;
+  failed_body: string;
+  passed_body: string;
+}
+
+export interface RunDiffResponse {
+  run_id: string;
+  flow_id: string;
+  status: RunStatus;
+  has_last_pass: boolean;
+  last_pass_run_id?: string | null;
+  last_pass_started_at?: string | null;
+  nodes: RunNodeDiff[];
+}
+
+export interface StoredHeartbeat {
+  id: string;
+  name: string;
+  token: string;
+  expected_interval_secs: number;
+  grace_period_secs: number;
+  last_ping_at?: string | null;
+  status: 'PENDING' | 'UP' | 'DOWN' | string;
+  notify_channels: string[];
+  created_at: string;
 }
 
 export interface StoredEnvironment {

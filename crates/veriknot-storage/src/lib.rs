@@ -204,6 +204,43 @@ pub struct StoredEnvironmentPublic {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredHeartbeat {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub expected_interval_secs: i64,
+    pub grace_period_secs: i64,
+    pub last_ping_at: Option<DateTime<Utc>>,
+    pub status: String,
+    pub notify_channels: Vec<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Retention windows (in days) for run history pruning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetentionPolicy {
+    pub passed_days: i64,
+    pub failed_days: i64,
+}
+
+impl Default for RetentionPolicy {
+    fn default() -> Self {
+        Self {
+            passed_days: 7,
+            failed_days: 30,
+        }
+    }
+}
+
+/// Summary of rows removed by [`Storage::prune_runs`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PruneReport {
+    pub deleted_passed_runs: u64,
+    pub deleted_failed_runs: u64,
+    pub deleted_alert_events: u64,
+}
+
 /// SQLite (WAL) persistence layer for flows, runs, environments vault, and alerting state.
 #[derive(Clone)]
 pub struct Storage {
@@ -615,6 +652,35 @@ impl Storage {
         }
     }
 
+    /// Return the most recent `PASSED` run for `flow_id` that started strictly before `before_started_at`.
+    pub async fn get_last_passed_run(
+        &self,
+        flow_id: &str,
+        before_started_at: DateTime<Utc>,
+    ) -> Result<Option<FlowRunResult>> {
+        let row = sqlx::query(
+            r#"
+            SELECT result_json FROM flow_runs
+            WHERE flow_id = ?1 AND UPPER(status) = 'PASSED' AND started_at < ?2
+            ORDER BY started_at DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(flow_id)
+        .bind(before_started_at.to_rfc3339())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match row {
+            Some(r) => {
+                let raw: String = r.try_get("result_json")?;
+                let parsed: FlowRunResult = serde_json::from_str(&raw)?;
+                Ok(Some(parsed))
+            }
+            None => Ok(None),
+        }
+    }
+
     /// Delete run records older than `retention_days` (default 30 days in production).
     pub async fn prune_old_runs(&self, retention_days: i64) -> Result<u64> {
         let cutoff = (Utc::now() - Duration::days(retention_days)).to_rfc3339();
@@ -623,6 +689,51 @@ impl Storage {
             .execute(&self.pool)
             .await?;
         Ok(res.rows_affected())
+    }
+
+    /// Prune old run records using separate retention windows for passed vs failed/error runs,
+    /// clean up orphaned alert events, and run lightweight SQLite WAL/vacuum maintenance.
+    pub async fn prune_runs(&self, policy: RetentionPolicy) -> Result<PruneReport> {
+        let passed_cutoff = (Utc::now() - Duration::days(policy.passed_days.max(1))).to_rfc3339();
+        let failed_cutoff = (Utc::now() - Duration::days(policy.failed_days.max(1))).to_rfc3339();
+
+        let passed_res = sqlx::query(
+            "DELETE FROM flow_runs WHERE UPPER(status) = 'PASSED' AND started_at < ?1",
+        )
+        .bind(&passed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        let failed_res = sqlx::query(
+            "DELETE FROM flow_runs WHERE UPPER(status) != 'PASSED' AND started_at < ?1",
+        )
+        .bind(&failed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        let alert_res = sqlx::query(
+            "DELETE FROM alert_events WHERE sent_at < ?1 AND flow_run_id NOT IN (SELECT id FROM flow_runs)",
+        )
+        .bind(&failed_cutoff)
+        .execute(&self.pool)
+        .await?;
+
+        // Lightweight maintenance to keep WAL & freelist pages bounded without blocking
+        let _ = sqlx::query("PRAGMA incremental_vacuum(200);")
+            .execute(&self.pool)
+            .await;
+        let _ = sqlx::query("PRAGMA wal_checkpoint(PASSIVE);")
+            .execute(&self.pool)
+            .await;
+        let _ = sqlx::query("PRAGMA optimize;")
+            .execute(&self.pool)
+            .await;
+
+        Ok(PruneReport {
+            deleted_passed_runs: passed_res.rows_affected(),
+            deleted_failed_runs: failed_res.rows_affected(),
+            deleted_alert_events: alert_res.rows_affected(),
+        })
     }
 
     pub async fn get_flow_metrics(&self, flow_id: &str, window_hours: i64) -> Result<FlowMetrics> {
@@ -1449,6 +1560,182 @@ impl Storage {
             })
             .collect()
     }
+
+    pub async fn list_heartbeats(&self) -> Result<Vec<StoredHeartbeat>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, name, token, expected_interval_secs, grace_period_secs,
+                   last_ping_at, status, notify_channels, created_at
+            FROM heartbeats
+            ORDER BY created_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(row_to_heartbeat).collect()
+    }
+
+    pub async fn create_heartbeat(
+        &self,
+        name: &str,
+        expected_interval_secs: i64,
+        grace_period_secs: i64,
+        notify_channels: Vec<String>,
+    ) -> Result<StoredHeartbeat> {
+        let id = Uuid::new_v4().to_string();
+        let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+        let interval = expected_interval_secs.max(10);
+        let grace = grace_period_secs.max(0);
+        let channels_json = serde_json::to_string(&notify_channels)?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO heartbeats (
+                id, name, token, expected_interval_secs, grace_period_secs,
+                last_ping_at, status, notify_channels, created_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'PENDING', ?6, ?7)
+            "#,
+        )
+        .bind(&id)
+        .bind(name.trim())
+        .bind(&token)
+        .bind(interval)
+        .bind(grace)
+        .bind(channels_json)
+        .bind(now_str)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(StoredHeartbeat {
+            id,
+            name: name.trim().to_string(),
+            token,
+            expected_interval_secs: interval,
+            grace_period_secs: grace,
+            last_ping_at: None,
+            status: "PENDING".to_string(),
+            notify_channels,
+            created_at: now,
+        })
+    }
+
+    pub async fn delete_heartbeat(&self, id: &str) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM heartbeats WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// Record a passive ping for `token`. Returns `Some((heartbeat, recovered_from_down))`.
+    pub async fn ping_heartbeat_by_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(StoredHeartbeat, bool)>> {
+        let existing = sqlx::query(
+            r#"
+            SELECT id, name, token, expected_interval_secs, grace_period_secs,
+                   last_ping_at, status, notify_channels, created_at
+            FROM heartbeats
+            WHERE token = ?1
+            "#,
+        )
+        .bind(token)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let Some(row) = existing else {
+            return Ok(None);
+        };
+        let mut hb = row_to_heartbeat(row)?;
+        let recovered = hb.status == "DOWN";
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+
+        sqlx::query("UPDATE heartbeats SET last_ping_at = ?1, status = 'UP' WHERE id = ?2")
+            .bind(&now_str)
+            .bind(&hb.id)
+            .execute(&self.pool)
+            .await?;
+
+        hb.last_ping_at = Some(now);
+        hb.status = "UP".to_string();
+        Ok(Some((hb, recovered)))
+    }
+
+    /// Transition any non-DOWN heartbeat whose `last_ping_at + expected_interval + grace_period < now`
+    /// to `DOWN` and return the newly transitioned heartbeats.
+    pub async fn check_overdue_heartbeats(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<StoredHeartbeat>> {
+        let all = self.list_heartbeats().await?;
+        let mut newly_down = Vec::new();
+        for mut hb in all {
+            if hb.status == "DOWN" {
+                continue;
+            }
+            let Some(last_ping) = hb.last_ping_at else {
+                continue;
+            };
+            let deadline = last_ping
+                + Duration::seconds(hb.expected_interval_secs)
+                + Duration::seconds(hb.grace_period_secs);
+            if now > deadline {
+                let res = sqlx::query(
+                    "UPDATE heartbeats SET status = 'DOWN' WHERE id = ?1 AND status != 'DOWN'",
+                )
+                .bind(&hb.id)
+                .execute(&self.pool)
+                .await?;
+                if res.rows_affected() > 0 {
+                    hb.status = "DOWN".to_string();
+                    newly_down.push(hb);
+                }
+            }
+        }
+        Ok(newly_down)
+    }
+
+    /// Set a heartbeat's `last_ping_at` explicitly (primarily for tests).
+    pub async fn set_heartbeat_last_ping(
+        &self,
+        id: &str,
+        last_ping_at: DateTime<Utc>,
+        status: &str,
+    ) -> Result<()> {
+        sqlx::query("UPDATE heartbeats SET last_ping_at = ?1, status = ?2 WHERE id = ?3")
+            .bind(last_ping_at.to_rfc3339())
+            .bind(status)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+fn row_to_heartbeat(r: sqlx::sqlite::SqliteRow) -> Result<StoredHeartbeat> {
+    let created: String = r.try_get("created_at")?;
+    let last_ping_raw: Option<String> = r.try_get("last_ping_at")?;
+    let channels_raw: String = r.try_get("notify_channels")?;
+    let last_ping_at = match last_ping_raw {
+        Some(s) => Some(DateTime::parse_from_rfc3339(&s)?.with_timezone(&Utc)),
+        None => None,
+    };
+    Ok(StoredHeartbeat {
+        id: r.try_get("id")?,
+        name: r.try_get("name")?,
+        token: r.try_get("token")?,
+        expected_interval_secs: r.try_get("expected_interval_secs")?,
+        grace_period_secs: r.try_get("grace_period_secs")?,
+        last_ping_at,
+        status: r.try_get("status")?,
+        notify_channels: serde_json::from_str(&channels_raw).unwrap_or_default(),
+        created_at: DateTime::parse_from_rfc3339(&created)?.with_timezone(&Utc),
+    })
 }
 
 fn row_to_flow_version(r: sqlx::sqlite::SqliteRow) -> Result<StoredFlowVersion> {
@@ -1588,6 +1875,58 @@ edges: []
         storage.save_run("cron", &old_run).await.unwrap();
         let pruned = storage.prune_old_runs(30).await.unwrap();
         assert_eq!(pruned, 1);
+    }
+
+    #[tokio::test]
+    async fn prune_runs_respects_passed_and_failed_retention_and_runs_maintenance() {
+        let storage = Storage::in_memory().await.unwrap();
+        let yaml = r#"
+schema_version: 1
+id: retention-test
+name: "Retention Test"
+nodes:
+  - id: a
+    type: http_act
+"#;
+        let spec = parse_flow_yaml(yaml).unwrap();
+        storage.upsert_flow(&spec, yaml, true).await.unwrap();
+
+        let now = Utc::now();
+        let make_run = |id: &str, status: RunStatus, age_days: i64| FlowRunResult {
+            run_id: id.into(),
+            flow_id: "retention-test".into(),
+            status,
+            duration_ms: 10,
+            started_at: now - Duration::days(age_days),
+            finished_at: now - Duration::days(age_days),
+            nodes: vec![],
+            trace_id: None,
+        };
+
+        // Passed: 3d (keep), 10d (prune with 7d)
+        storage.save_run("cron", &make_run("pass-3d", RunStatus::Passed, 3)).await.unwrap();
+        storage.save_run("cron", &make_run("pass-10d", RunStatus::Passed, 10)).await.unwrap();
+        // Failed: 10d (keep with 30d), 35d (prune with 30d)
+        storage.save_run("cron", &make_run("fail-10d", RunStatus::Failed, 10)).await.unwrap();
+        storage.save_run("cron", &make_run("fail-35d", RunStatus::Failed, 35)).await.unwrap();
+
+        let report = storage
+            .prune_runs(RetentionPolicy {
+                passed_days: 7,
+                failed_days: 30,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(report.deleted_passed_runs, 1);
+        assert_eq!(report.deleted_failed_runs, 1);
+
+        let remaining = storage.list_runs("retention-test", 10).await.unwrap();
+        let ids: Vec<&str> = remaining.iter().map(|r| r.id.as_str()).collect();
+        assert!(ids.contains(&"pass-3d"));
+        assert!(ids.contains(&"fail-10d"));
+        assert!(!ids.contains(&"pass-10d"));
+        assert!(!ids.contains(&"fail-35d"));
     }
 
     #[tokio::test]
